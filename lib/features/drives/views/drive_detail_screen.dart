@@ -16,6 +16,8 @@ import 'package:vaya/core/utils/geo_math.dart';
 import 'package:vaya/core/utils/speed_color_ramp.dart';
 import 'package:vaya/core/utils/units_formatter.dart';
 import 'package:vaya/core/widgets/kpi_card.dart';
+// Gene - Dec, 6, 2026: import NeuSurface for sunken map bezel and neumorphic buttons
+import 'package:vaya/core/widgets/neu_surface.dart';
 import 'package:vaya/core/widgets/status_badge.dart';
 import 'package:vaya/data/repositories/drive_repository.dart';
 import 'package:vaya/domain/models/drive.dart';
@@ -227,10 +229,15 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
           body: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(18),
-                child: SizedBox(
-                  height: 250,
+              // Gene - Dec, 6, 2026: frame replay map in raised neumorphic bezel
+              NeuSurface(
+                style: NeuStyle.raised,
+                borderRadius: 20,
+                padding: const EdgeInsets.all(6),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(15),
+                  child: SizedBox(
+                    height: 244,
                   child: FlutterMap(
                     options: MapOptions(
                       initialCenter: points.isNotEmpty
@@ -267,7 +274,9 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
                               point: LatLng(samples.last.lat, samples.last.lng),
                               width: 18,
                               height: 18,
-                              child: _MapPin(color: VayaColors.racingOrange),
+                              // Gene - Dec, 6, 2026: switch end marker from orange to electricEmerald
+                              // child: _MapPin(color: VayaColors.racingOrange),
+                              child: _MapPin(color: VayaColors.electricEmerald),
                             ),
                             if (peakSample != null)
                               Marker(
@@ -298,7 +307,9 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
                                 height: 22,
                                 child: Container(
                                   decoration: BoxDecoration(
-                                    color: VayaColors.telemetryCyan,
+                                    // Gene - Dec, 6, 2026: replace telemetryCyan with electricCobalt
+                                    // color: VayaColors.telemetryCyan,
+                                    color: VayaColors.electricCobalt,
                                     shape: BoxShape.circle,
                                     border: Border.all(
                                       color: Colors.white,
@@ -313,6 +324,7 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
                   ),
                 ),
               ),
+              ),
               const SizedBox(height: 14),
               Wrap(
                 spacing: 8,
@@ -320,7 +332,9 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
                 children: [
                   StatusBadge(
                     label: drive.mode.label,
-                    color: VayaColors.racingOrange,
+                    // Gene - Dec, 6, 2026: replace racingOrange with electricEmerald
+                    // color: VayaColors.racingOrange,
+                    color: VayaColors.electricEmerald,
                     icon: drive.mode.icon,
                   ),
                   if (vehicle != null)
@@ -349,10 +363,11 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
                 Text(drive.notes!),
               ],
               const SizedBox(height: 14),
-              FilledButton.icon(
+              // Gene - Dec, 6, 2026: use tactile NeuButton for Brag Card CTA
+              NeuButton(
                 onPressed: () => context.push('/drives/${drive.id}/share'),
-                icon: const Icon(Icons.auto_awesome_mosaic_rounded),
-                label: const Text('Create & Share Brag Card'),
+                icon: Icons.auto_awesome_mosaic_rounded,
+                label: 'Create & Share Brag Card',
               ),
               const SizedBox(height: 14),
               Row(

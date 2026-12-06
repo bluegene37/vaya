@@ -2,6 +2,8 @@
 // import 'package:flutter/material.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:vaya/core/theme/vaya_theme.dart';
+// Gene - Dec, 6, 2026: use neumorphic surface primitives for KPI cards
+import 'package:vaya/core/widgets/neu_surface.dart';
 
 class KpiCard extends StatelessWidget {
   const KpiCard({
@@ -27,6 +29,8 @@ class KpiCard extends StatelessWidget {
     final color = accentColor ?? scheme.primary;
     final textTheme = Theme.of(context).textTheme;
 
+    // Gene - Dec, 6, 2026: render KPI card with raised neumorphic surface and inset icon well
+    /*
     return Card(
       color: scheme.surfaceContainerLow,
       shape: RoundedRectangleBorder(
@@ -66,6 +70,38 @@ class KpiCard extends StatelessWidget {
                 ?trailing,
               ],
             ),
+    */
+    return NeuSurface(
+      style: NeuStyle.raised,
+      borderRadius: 18,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              NeuSurface(
+                style: NeuStyle.inset,
+                borderRadius: 10,
+                padding: const EdgeInsets.all(6),
+                child: Icon(icon, size: 16, color: color),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: textTheme.labelMedium?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              ?trailing,
+            ],
+          ),
             const SizedBox(height: 8),
             Row(
               crossAxisAlignment: CrossAxisAlignment.baseline,
@@ -94,10 +130,9 @@ class KpiCard extends StatelessWidget {
                     ),
                   ),
                 ],
-              ],
-            ),
-          ],
-        ),
+            ],
+          ),
+        ],
       ),
     );
   }

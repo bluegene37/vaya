@@ -5,6 +5,8 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:vaya/core/theme/vaya_theme.dart';
 import 'package:vaya/core/utils/units_formatter.dart';
+// Gene - Dec, 6, 2026: wrap telemetry chart in NeuSurface
+import 'package:vaya/core/widgets/neu_surface.dart';
 import 'package:vaya/domain/models/drive.dart';
 import 'package:vaya/domain/models/enums.dart';
 
@@ -37,20 +39,25 @@ class _TelemetryChartState extends State<TelemetryChart> {
     final textTheme = Theme.of(context).textTheme;
 
     if (widget.samples.length < 2) {
-      return Card(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Text(
-            'Not enough telemetry samples to plot a chart.',
-            style: textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
-          ),
+      return NeuSurface(
+        style: NeuStyle.raised,
+        borderRadius: 18,
+        padding: const EdgeInsets.all(20),
+        child: Text(
+          'Not enough telemetry samples to plot a chart.',
+          style: textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
         ),
       );
     }
 
     final isSpeed = _metric == _ChartMetric.speed;
+    // Gene - Dec, 6, 2026: use electricEmerald and electricCobalt for chart traces
+    /*
     final lineColor =
         isSpeed ? VayaColors.racingOrange : VayaColors.telemetryCyan;
+    */
+    final lineColor =
+        isSpeed ? VayaColors.electricEmerald : VayaColors.electricCobalt;
     final spots = <FlSpot>[];
     var minY = double.infinity;
     var maxY = double.negativeInfinity;
@@ -80,10 +87,11 @@ class _TelemetryChartState extends State<TelemetryChart> {
         ? widget.samples[widget.scrubIndex!]
         : null;
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
+    return NeuSurface(
+      style: NeuStyle.raised,
+      borderRadius: 18,
+      padding: const EdgeInsets.all(14),
+      child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
@@ -234,7 +242,6 @@ class _TelemetryChartState extends State<TelemetryChart> {
               ),
             ),
           ],
-        ),
       ),
     );
   }

@@ -32,6 +32,8 @@ class _VehicleFormScreenState extends ConsumerState<VehicleFormScreen> {
   final _modInputCtrl = TextEditingController();
 
   VehicleType _type = VehicleType.car;
+  // Gene - Dec, 6, 2026: replace Strava orange default swatch with Electric Emerald
+  /*
   String _colorHex = '#FF4D1A';
   bool _isPrimary = false;
   String? _photoPath;
@@ -48,6 +50,24 @@ class _VehicleFormScreenState extends ConsumerState<VehicleFormScreen> {
     '#A855F7',
     '#E2E8F0',
     '#3B82F6',
+  ];
+  */
+  String _colorHex = '#10D9A3';
+  bool _isPrimary = false;
+  String? _photoPath;
+  List<String> _mods = [];
+  bool _loadedExisting = false;
+  bool _saving = false;
+
+  static const _swatches = [
+    '#10D9A3',
+    '#5B8CFF',
+    '#A855F7',
+    '#FF3B7F',
+    '#F6C445',
+    '#38BDF8',
+    '#E2E8F0',
+    '#14B8A6',
   ];
 
   @override

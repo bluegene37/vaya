@@ -10,6 +10,8 @@ import 'package:vaya/core/theme/vaya_theme.dart';
 import 'package:vaya/core/utils/speed_color_ramp.dart';
 import 'package:vaya/core/utils/units_formatter.dart';
 import 'package:vaya/core/widgets/status_badge.dart';
+// Gene - Dec, 6, 2026: import NeuSurface and NeuButton for sculpted recorder cockpit
+import 'package:vaya/core/widgets/neu_surface.dart';
 import 'package:vaya/domain/models/drive.dart';
 import 'package:vaya/domain/models/enums.dart';
 import 'package:vaya/domain/models/vehicle.dart';
@@ -114,8 +116,12 @@ class _LiveRecorderScreenState extends ConsumerState<LiveRecorderScreen> {
                 title: Text(item.vehicle.displayName),
                 subtitle: Text(item.vehicle.fullModelName),
                 trailing: item.vehicle.id == current
-                    ? const Icon(Icons.check_circle_rounded,
-                        color: VayaColors.racingOrange)
+                    ? const Icon(
+                        Icons.check_circle_rounded,
+                        // Gene - Dec, 6, 2026: replace racingOrange with electricEmerald
+                        // color: VayaColors.racingOrange,
+                        color: VayaColors.electricEmerald,
+                      )
                     : null,
                 onTap: () => Navigator.pop(ctx, item.vehicle.id),
               ),
@@ -148,8 +154,12 @@ class _LiveRecorderScreenState extends ConsumerState<LiveRecorderScreen> {
                 leading: Icon(mode.icon),
                 title: Text(mode.label),
                 trailing: mode == current
-                    ? const Icon(Icons.check_circle_rounded,
-                        color: VayaColors.racingOrange)
+                    ? const Icon(
+                        Icons.check_circle_rounded,
+                        // Gene - Dec, 6, 2026: replace racingOrange with electricEmerald
+                        // color: VayaColors.racingOrange,
+                        color: VayaColors.electricEmerald,
+                      )
                     : null,
                 onTap: () => Navigator.pop(ctx, mode),
               ),
@@ -227,12 +237,14 @@ class _LiveRecorderScreenState extends ConsumerState<LiveRecorderScreen> {
                       height: 22,
                       child: Container(
                         decoration: BoxDecoration(
-                          color: VayaColors.racingOrange,
+                          // Gene - Dec, 6, 2026: use electricEmerald live tracker dot
+                          // color: VayaColors.racingOrange,
+                          color: VayaColors.electricEmerald,
                           shape: BoxShape.circle,
                           border: Border.all(color: Colors.white, width: 3),
                           boxShadow: [
                             BoxShadow(
-                              color: VayaColors.racingOrange
+                              color: VayaColors.electricEmerald
                                   .withValues(alpha: 0.45),
                               blurRadius: 10,
                             ),
@@ -355,138 +367,138 @@ class _LiveRecorderScreenState extends ConsumerState<LiveRecorderScreen> {
               ),
             ),
           ),
+          // Gene - Dec, 6, 2026: use sculpted NeuSurface cockpit dock and NeuButton controls
           Align(
             alignment: Alignment.bottomCenter,
-            child: Container(
-              margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-              padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
-              decoration: BoxDecoration(
-                color: scheme.surfaceContainerLow.withValues(alpha: 0.94),
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(
-                  color: scheme.outlineVariant.withValues(alpha: 0.7),
-                ),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    children: [
-                      SpeedometerGauge(
-                        speedMps: state.currentSpeedMps,
-                        maxSpeedMps: state.maxSpeedMps,
-                        unit: settings.unitSystem,
-                        size: 134,
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          children: [
-                            Row(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              child: NeuSurface(
+                style: NeuStyle.raised,
+                borderRadius: 24,
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        SpeedometerGauge(
+                          speedMps: state.currentSpeedMps,
+                          maxSpeedMps: state.maxSpeedMps,
+                          unit: settings.unitSystem,
+                          size: 134,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: NeuSurface(
+                            style: NeuStyle.inset,
+                            borderRadius: 16,
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
                               children: [
-                                _HudCell(
-                                  label: 'TOP SPEED',
-                                  value: UnitsFormatter.formatSpeed(
-                                    state.maxSpeedMps,
-                                    settings.unitSystem,
-                                  ),
-                                  accent: VayaColors.speedPeak,
+                                Row(
+                                  children: [
+                                    _HudCell(
+                                      label: 'TOP SPEED',
+                                      value: UnitsFormatter.formatSpeed(
+                                        state.maxSpeedMps,
+                                        settings.unitSystem,
+                                      ),
+                                      accent: VayaColors.speedPeak,
+                                    ),
+                                    _HudCell(
+                                      label: 'AVG SPEED',
+                                      value: UnitsFormatter.formatSpeed(
+                                        state.avgSpeedMps,
+                                        settings.unitSystem,
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                                _HudCell(
-                                  label: 'AVG SPEED',
-                                  value: UnitsFormatter.formatSpeed(
-                                    state.avgSpeedMps,
-                                    settings.unitSystem,
-                                  ),
+                                const SizedBox(height: 12),
+                                Row(
+                                  children: [
+                                    _HudCell(
+                                      label: 'DISTANCE',
+                                      value: UnitsFormatter.formatDistance(
+                                        state.distanceM,
+                                        settings.unitSystem,
+                                      ),
+                                      accent: scheme.secondary,
+                                    ),
+                                    _HudCell(
+                                      label: 'TIME',
+                                      value: UnitsFormatter.formatDuration(
+                                        state.elapsedSec,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 12),
-                            Row(
-                              children: [
-                                _HudCell(
-                                  label: 'DISTANCE',
-                                  value: UnitsFormatter.formatDistance(
-                                    state.distanceM,
-                                    settings.unitSystem,
-                                  ),
-                                  accent: scheme.secondary,
-                                ),
-                                _HudCell(
-                                  label: 'TIME',
-                                  value: UnitsFormatter.formatDuration(
-                                    state.elapsedSec,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  if (!state.isActive)
-                    Row(
-                      children: [
-                        Expanded(
-                          flex: 2,
-                          child: FilledButton.icon(
-                            onPressed: () => _start(simulated: false),
-                            icon: const Icon(Icons.play_arrow_rounded),
-                            label: const Text('Start Drive'),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () => _start(simulated: true),
-                            icon: const Icon(Icons.auto_awesome_rounded,
-                                size: 18),
-                            label: const Text('Demo'),
-                          ),
-                        ),
-                      ],
-                    )
-                  else
-                    Row(
-                      children: [
-                        Expanded(
-                          child: FilledButton.tonalIcon(
-                            onPressed: () {
-                              if (state.status == RecorderStatus.recording) {
-                                ref
-                                    .read(recorderProvider.notifier)
-                                    .pauseRecording();
-                              } else {
-                                ref
-                                    .read(recorderProvider.notifier)
-                                    .resumeRecording();
-                              }
-                            },
-                            icon: Icon(
-                              state.status == RecorderStatus.recording
-                                  ? Icons.pause_rounded
-                                  : Icons.play_arrow_rounded,
-                            ),
-                            label: Text(
-                              state.status == RecorderStatus.recording
-                                  ? 'Pause'
-                                  : 'Resume',
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: FilledButton.icon(
-                            onPressed: _openSaveSheet,
-                            icon: const Icon(Icons.stop_rounded),
-                            label: const Text('Finish'),
                           ),
                         ),
                       ],
                     ),
-                ],
+                    const SizedBox(height: 12),
+                    if (!state.isActive)
+                      Row(
+                        children: [
+                          Expanded(
+                            flex: 2,
+                            child: NeuButton(
+                              onPressed: () => _start(simulated: false),
+                              icon: Icons.play_arrow_rounded,
+                              label: 'Start Drive',
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: NeuButton(
+                              onPressed: () => _start(simulated: true),
+                              icon: Icons.auto_awesome_rounded,
+                              label: 'Demo',
+                              isPrimary: false,
+                            ),
+                          ),
+                        ],
+                      )
+                    else
+                      Row(
+                        children: [
+                          Expanded(
+                            child: NeuButton(
+                              isPrimary: false,
+                              onPressed: () {
+                                if (state.status == RecorderStatus.recording) {
+                                  ref
+                                      .read(recorderProvider.notifier)
+                                      .pauseRecording();
+                                } else {
+                                  ref
+                                      .read(recorderProvider.notifier)
+                                      .resumeRecording();
+                                }
+                              },
+                              icon: state.status == RecorderStatus.recording
+                                  ? Icons.pause_rounded
+                                  : Icons.play_arrow_rounded,
+                              label: state.status == RecorderStatus.recording
+                                  ? 'Pause'
+                                  : 'Resume',
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: NeuButton(
+                              onPressed: _openSaveSheet,
+                              icon: Icons.stop_rounded,
+                              label: 'Finish',
+                            ),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -506,7 +518,9 @@ class _GpsAccuracyChip extends StatelessWidget {
     if (state.isSimulated) {
       return const StatusBadge(
         label: 'DEMO SIM',
-        color: VayaColors.telemetryCyan,
+        // Gene - Dec, 6, 2026: replace telemetryCyan with electricCobalt
+        // color: VayaColors.telemetryCyan,
+        color: VayaColors.electricCobalt,
         icon: Icons.sensors_rounded,
       );
     }

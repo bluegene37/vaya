@@ -2,6 +2,8 @@ import 'dart:math' as math;
 // Gene - Dec, 6, 2026: use material_ui instead of deprecated flutter/material
 // import 'package:flutter/material.dart';
 import 'package:material_ui/material_ui.dart';
+// Gene - Dec, 6, 2026: use VayaColors cobalt and emerald pins on route thumbnails
+import 'package:vaya/core/theme/vaya_theme.dart';
 import 'package:vaya/core/utils/speed_color_ramp.dart';
 import 'package:vaya/domain/models/drive.dart';
 
@@ -90,6 +92,8 @@ class RouteThumbnailPainter extends CustomPainter {
     final endPt = project(samples.last);
     final markerRadius = strokeWidth * 1.3;
 
+    // Gene - Dec, 6, 2026: replace Strava orange end marker with Vaya Electric Emerald and Cobalt
+    /*
     canvas.drawCircle(
       startPt,
       markerRadius,
@@ -99,6 +103,17 @@ class RouteThumbnailPainter extends CustomPainter {
       endPt,
       markerRadius,
       Paint()..color = const Color(0xFFFF4D1A),
+    );
+    */
+    canvas.drawCircle(
+      startPt,
+      markerRadius,
+      Paint()..color = VayaColors.electricCobalt,
+    );
+    canvas.drawCircle(
+      endPt,
+      markerRadius,
+      Paint()..color = VayaColors.electricEmerald,
     );
   }
 

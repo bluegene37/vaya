@@ -73,8 +73,9 @@ class BragCardCanvas extends StatelessWidget {
     return AspectRatio(
       aspectRatio: aspectRatio.ratio,
       child: Container(
+        // Gene - Dec, 6, 2026: use Machined Slate neumorphic card backdrop
         decoration: BoxDecoration(
-          color: isTransparent ? Colors.transparent : const Color(0xFF0A0D12),
+          color: isTransparent ? Colors.transparent : VayaColors.darkCanvas,
           borderRadius: BorderRadius.circular(isTransparent ? 0 : 24),
           gradient: isTransparent || hasPhoto
               ? null
@@ -82,8 +83,8 @@ class BragCardCanvas extends StatelessWidget {
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                   colors: [
-                    Color(0xFF141A23),
-                    Color(0xFF090B0E),
+                    Color(0xFF232935),
+                    Color(0xFF171B22),
                   ],
                 ),
           image: hasPhoto
@@ -121,14 +122,15 @@ class BragCardCanvas extends StatelessWidget {
                       horizontal: 10,
                       vertical: 5,
                     ),
+                    // Gene - Dec, 6, 2026: switch Brag Card badge to Electric Emerald
                     decoration: BoxDecoration(
-                      color: VayaColors.racingOrange,
+                      color: VayaColors.electricEmerald,
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: const Text(
                       'VAYA',
                       style: TextStyle(
-                        color: Colors.white,
+                        color: Color(0xFF04241B),
                         fontWeight: FontWeight.w900,
                         letterSpacing: 1.4,
                         fontSize: 12,
@@ -179,7 +181,9 @@ class BragCardCanvas extends StatelessWidget {
                     Icon(
                       vehicle!.type.icon,
                       size: 14,
-                      color: VayaColors.telemetryCyan,
+                      // Gene - Dec, 6, 2026: use electricCobalt for vehicle label
+                      // color: VayaColors.telemetryCyan,
+                      color: VayaColors.electricCobalt,
                     ),
                     const SizedBox(width: 6),
                     Expanded(
@@ -188,7 +192,7 @@ class BragCardCanvas extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          color: VayaColors.telemetryCyan,
+                          color: VayaColors.electricCobalt,
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
                         ),
@@ -230,7 +234,9 @@ class BragCardCanvas extends StatelessWidget {
                   UnitsFormatter.formatSpeed(drive.maxSpeedMps, unit),
                   style: VayaTypography.tabularStyle(
                     const TextStyle(
-                      color: VayaColors.racingOrange,
+                      // Gene - Dec, 6, 2026: highlight peak speed in Electric Emerald
+                      // color: VayaColors.racingOrange,
+                      color: VayaColors.electricEmerald,
                       fontSize: 34,
                       fontWeight: FontWeight.w900,
                       height: 1.0,

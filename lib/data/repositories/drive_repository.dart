@@ -210,7 +210,9 @@ class DriveRepository {
         model: '911 Carrera',
         year: 2024,
         trim: 'GTS',
-        colorHex: '#FF4D1A',
+        // Gene - Dec, 6, 2026: use Electric Emerald default color for sample car
+        // colorHex: '#FF4D1A',
+        colorHex: '#10D9A3',
         engineSpec: '3.0L Twin-Turbo Flat-6',
         horsepower: 473,
         mods: const ['Sport Exhaust', 'Pilot Sport 4S'],

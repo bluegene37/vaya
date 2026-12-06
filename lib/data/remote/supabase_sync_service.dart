@@ -140,7 +140,9 @@ class SupabaseSyncService {
         model: json['model'] as String? ?? '',
         year: (json['year'] as num?)?.toInt(),
         trim: json['trim'] as String?,
-        colorHex: json['color_hex'] as String? ?? '#FF4D1A',
+        // Gene - Dec, 6, 2026: use Electric Emerald fallback color
+        // colorHex: json['color_hex'] as String? ?? '#FF4D1A',
+        colorHex: json['color_hex'] as String? ?? '#10D9A3',
         engineSpec: json['engine_spec'] as String?,
         horsepower: (json['horsepower'] as num?)?.toInt(),
         mods: rawMods.map((e) => e.toString()).toList(),

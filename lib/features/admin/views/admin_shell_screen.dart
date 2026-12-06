@@ -5,6 +5,8 @@ import 'package:vaya/core/providers/settings_providers.dart';
 import 'package:vaya/core/theme/vaya_theme.dart';
 import 'package:vaya/core/utils/units_formatter.dart';
 import 'package:vaya/core/widgets/kpi_card.dart';
+// Gene - Dec, 6, 2026: wrap admin setup and tables in NeuSurface
+import 'package:vaya/core/widgets/neu_surface.dart';
 import 'package:vaya/core/widgets/status_badge.dart';
 import 'package:vaya/core/widgets/vaya_logo_mark.dart';
 import 'package:vaya/data/remote/supabase_client_provider.dart';
@@ -208,9 +210,11 @@ class _AdminUnconfiguredView extends StatelessWidget {
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 460),
-          child: Card(
-            margin: const EdgeInsets.all(24),
-            child: Padding(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: NeuSurface(
+              style: NeuStyle.raised,
+              borderRadius: 22,
               padding: const EdgeInsets.all(24),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -805,7 +809,9 @@ class _TableCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Card(
+    return NeuSurface(
+      style: NeuStyle.raised,
+      borderRadius: 18,
       child: isEmpty
           ? Padding(
               padding: const EdgeInsets.all(24),

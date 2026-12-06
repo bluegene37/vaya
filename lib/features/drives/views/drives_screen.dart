@@ -9,6 +9,8 @@ import 'package:vaya/core/theme/vaya_theme.dart';
 import 'package:vaya/core/utils/units_formatter.dart';
 import 'package:vaya/core/widgets/route_thumbnail_painter.dart';
 import 'package:vaya/core/widgets/status_badge.dart';
+// Gene - Dec, 6, 2026: import NeuSurface for neumorphic drives feed cards
+import 'package:vaya/core/widgets/neu_surface.dart';
 // Gene - Dec, 6, 2026: import Vaya logo mark for app bar branding
 import 'package:vaya/core/widgets/vaya_logo_mark.dart';
 import 'package:vaya/data/repositories/drive_repository.dart';
@@ -236,6 +238,8 @@ class _HeroSummaryCard extends StatelessWidget {
     // Gene - Dec, 6, 2026: remove unused textTheme variable
     // final textTheme = Theme.of(context).textTheme;
 
+    // Gene - Dec, 6, 2026: use raised neumorphic container and electric emerald accent
+    /*
     return Card(
       color: scheme.surfaceContainerLow,
       child: Padding(
@@ -263,6 +267,35 @@ class _HeroSummaryCard extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+    */
+    return NeuSurface(
+      style: NeuStyle.raised,
+      borderRadius: 18,
+      padding: const EdgeInsets.all(14),
+      child: Row(
+        children: [
+          _HeroMetric(
+            label: 'TOTAL DIST',
+            value: UnitsFormatter.formatDistance(
+              records.totalDistanceMeters,
+              unit,
+            ),
+            accent: scheme.secondary,
+          ),
+          _HeroMetric(
+            label: 'DRIVES',
+            value: records.totalDrives.toString(),
+          ),
+          _HeroMetric(
+            label: 'TOP SPEED PR',
+            value: records.topSpeedMps > 0
+                ? UnitsFormatter.formatSpeed(records.topSpeedMps, unit)
+                : '--',
+            accent: VayaColors.electricEmerald,
+          ),
+        ],
       ),
     );
   }
@@ -321,7 +354,9 @@ class _SyncPill extends StatelessWidget {
     return switch (snapshot.phase) {
       SyncEnginePhase.syncing => const StatusBadge(
           label: 'Syncing',
-          color: VayaColors.telemetryCyan,
+          // Gene - Dec, 6, 2026: replace telemetryCyan with electricCobalt
+          // color: VayaColors.telemetryCyan,
+          color: VayaColors.electricCobalt,
           compact: true,
         ),
       SyncEnginePhase.synced => const StatusBadge(
@@ -341,7 +376,9 @@ class _SyncPill extends StatelessWidget {
         ),
       SyncEnginePhase.unconfigured || SyncEnginePhase.localGuest => const StatusBadge(
           label: 'Local Mode',
-          color: VayaColors.telemetryCyan,
+          // Gene - Dec, 6, 2026: replace telemetryCyan with electricCobalt
+          // color: VayaColors.telemetryCyan,
+          color: VayaColors.electricCobalt,
           compact: true,
         ),
       SyncEnginePhase.idle => StatusBadge(
@@ -377,17 +414,21 @@ class _DriveFeedCard extends StatelessWidget {
     final dateLabel = DateFormat('MMM d, y • h:mm a')
         .format(drive.startedAt.toLocal());
 
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => context.push('/drives/${drive.id}'),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
+    // Gene - Dec, 6, 2026: sculpt drive card with raised surface and inset route preview
+    return NeuSurface(
+      style: NeuStyle.raised,
+      borderRadius: 20,
+      onTap: () => context.push('/drives/${drive.id}'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
+            child: NeuSurface(
+              style: NeuStyle.inset,
+              borderRadius: 14,
               height: 112,
               width: double.infinity,
-              color: const Color(0xFF0A0D12),
               child: Stack(
                 fit: StackFit.expand,
                 children: [
@@ -395,6 +436,7 @@ class _DriveFeedCard extends StatelessWidget {
                     painter: RouteThumbnailPainter(
                       samples: drive.telemetrySamples,
                       strokeWidth: 3.4,
+                      gridColor: scheme.onSurface,
                     ),
                   ),
                   Positioned(
@@ -402,7 +444,7 @@ class _DriveFeedCard extends StatelessWidget {
                     left: 10,
                     child: StatusBadge(
                       label: drive.mode.label,
-                      color: VayaColors.racingOrange,
+                      color: VayaColors.electricEmerald,
                       icon: drive.mode.icon,
                       compact: true,
                     ),
@@ -421,83 +463,83 @@ class _DriveFeedCard extends StatelessWidget {
                 ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              drive.title,
-                              style: textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            drive.title,
+                            style: textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
                             ),
-                            const SizedBox(height: 2),
-                            Text(
-                              vehicle == null
-                                  ? dateLabel
-                                  : '${vehicle!.displayName} • $dateLabel',
-                              style: textTheme.bodySmall?.copyWith(
-                                color: scheme.onSurfaceVariant,
-                              ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            vehicle == null
+                                ? dateLabel
+                                : '${vehicle!.displayName} • $dateLabel',
+                            style: textTheme.bodySmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
-                      IconButton(
-                        tooltip: 'Share Brag Card',
-                        onPressed: () =>
-                            context.push('/drives/${drive.id}/share'),
-                        icon: const Icon(Icons.ios_share_rounded),
+                    ),
+                    IconButton(
+                      tooltip: 'Share Brag Card',
+                      onPressed: () =>
+                          context.push('/drives/${drive.id}/share'),
+                      icon: const Icon(Icons.ios_share_rounded),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    _CardStat(
+                      label: 'Distance',
+                      value: UnitsFormatter.formatDistance(
+                        drive.distanceMeters,
+                        unit,
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      _CardStat(
-                        label: 'Distance',
-                        value: UnitsFormatter.formatDistance(
-                          drive.distanceMeters,
-                          unit,
-                        ),
+                    ),
+                    _CardStat(
+                      label: 'Time',
+                      value: UnitsFormatter.formatDuration(
+                        drive.movingDurationSec > 0
+                            ? drive.movingDurationSec
+                            : drive.durationSec,
                       ),
-                      _CardStat(
-                        label: 'Time',
-                        value: UnitsFormatter.formatDuration(
-                          drive.movingDurationSec > 0
-                              ? drive.movingDurationSec
-                              : drive.durationSec,
-                        ),
+                    ),
+                    _CardStat(
+                      label: 'Top Speed',
+                      value: UnitsFormatter.formatSpeed(
+                        drive.maxSpeedMps,
+                        unit,
                       ),
-                      _CardStat(
-                        label: 'Top Speed',
-                        value: UnitsFormatter.formatSpeed(
-                          drive.maxSpeedMps,
-                          unit,
-                        ),
-                        color: VayaColors.speedPeak,
+                      color: VayaColors.speedPeak,
+                    ),
+                    _CardStat(
+                      label: 'Avg',
+                      value: UnitsFormatter.formatSpeed(
+                        drive.avgSpeedMps,
+                        unit,
                       ),
-                      _CardStat(
-                        label: 'Avg',
-                        value: UnitsFormatter.formatSpeed(
-                          drive.avgSpeedMps,
-                          unit,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+                    ),
+                  ],
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

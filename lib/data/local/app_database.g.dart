@@ -661,7 +661,7 @@ class $VehiclesTable extends Vehicles
     false,
     type: DriftSqlType.string,
     requiredDuringInsert: false,
-    defaultValue: const Constant('#FF4D1A'),
+    defaultValue: const Constant('#10D9A3'),
   );
   static const VerificationMeta _engineSpecMeta = const VerificationMeta(
     'engineSpec',

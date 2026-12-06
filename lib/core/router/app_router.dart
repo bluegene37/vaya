@@ -3,6 +3,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+// Gene - Dec, 6, 2026: import NeuSurface for sculpted bottom navigation dock
+import 'package:vaya/core/widgets/neu_surface.dart';
 import 'package:vaya/features/drives/views/drive_detail_screen.dart';
 import 'package:vaya/features/drives/views/drives_screen.dart';
 import 'package:vaya/features/garage/views/garage_screen.dart';
@@ -108,6 +110,20 @@ class _VayaShellScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final items = const [
+      (icon: Icons.route_outlined, activeIcon: Icons.route_rounded, label: 'Drives'),
+      (
+        icon: Icons.radio_button_checked_outlined,
+        activeIcon: Icons.radio_button_checked_rounded,
+        label: 'Record',
+      ),
+      (icon: Icons.garage_outlined, activeIcon: Icons.garage_rounded, label: 'Garage'),
+      (icon: Icons.person_outline_rounded, activeIcon: Icons.person_rounded, label: 'Profile'),
+    ];
+
+    // Gene - Dec, 6, 2026: replace flat NavigationBar with sculpted neumorphic bottom dock
+    /*
     return Scaffold(
       body: navigationShell,
       bottomNavigationBar: NavigationBar(
@@ -140,6 +156,93 @@ class _VayaShellScaffold extends StatelessWidget {
             label: 'Profile',
           ),
         ],
+      ),
+    );
+    */
+    return Scaffold(
+      body: navigationShell,
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+          child: NeuSurface(
+            style: NeuStyle.raised,
+            borderRadius: 22,
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+            child: Row(
+              children: [
+                for (var i = 0; i < items.length; i++)
+                  Expanded(
+                    child: _NeuDockTab(
+                      icon: i == navigationShell.currentIndex
+                          ? items[i].activeIcon
+                          : items[i].icon,
+                      label: items[i].label,
+                      selected: i == navigationShell.currentIndex,
+                      activeColor: scheme.primary,
+                      inactiveColor: scheme.onSurfaceVariant,
+                      onTap: () {
+                        navigationShell.goBranch(
+                          i,
+                          initialLocation: i == navigationShell.currentIndex,
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NeuDockTab extends StatelessWidget {
+  const _NeuDockTab({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.activeColor,
+    required this.inactiveColor,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final Color activeColor;
+  final Color inactiveColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = selected ? activeColor : inactiveColor;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: NeuSurface(
+        style: selected ? NeuStyle.inset : NeuStyle.flat,
+        customColor: selected ? null : Colors.transparent,
+        borderRadius: 16,
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 22, color: color),
+            const SizedBox(height: 3),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: color,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

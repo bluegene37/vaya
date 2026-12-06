@@ -3,6 +3,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:vaya/core/theme/vaya_theme.dart';
 import 'package:vaya/core/utils/speed_color_ramp.dart';
+// Gene - Dec, 6, 2026: wrap speed zones in raised neumorphic card and inset bar
+import 'package:vaya/core/widgets/neu_surface.dart';
 import 'package:vaya/domain/models/drive.dart';
 
 class SpeedZonesBar extends StatelessWidget {
@@ -16,21 +18,26 @@ class SpeedZonesBar extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Speed Zones',
-              style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 10),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
+    return NeuSurface(
+      style: NeuStyle.raised,
+      borderRadius: 18,
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Speed Zones',
+            style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 10),
+          NeuSurface(
+            style: NeuStyle.inset,
+            borderRadius: 8,
+            padding: const EdgeInsets.all(2),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(6),
               child: SizedBox(
-                height: 12,
+                height: 10,
                 child: Row(
                   children: [
                     for (final band in SpeedBand.values)
@@ -47,38 +54,38 @@ class SpeedZonesBar extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 14,
-              runSpacing: 8,
-              children: [
-                for (final band in SpeedBand.values)
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 10,
-                        height: 10,
-                        decoration: BoxDecoration(
-                          color: band.color,
-                          borderRadius: BorderRadius.circular(3),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 14,
+            runSpacing: 8,
+            children: [
+              for (final band in SpeedBand.values)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 10,
+                      height: 10,
+                      decoration: BoxDecoration(
+                        color: band.color,
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      '${band.label} ${((pct[band] ?? 0) * 100).round()}%',
+                      style: VayaTypography.tabularStyle(
+                        textTheme.labelSmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
                         ),
                       ),
-                      const SizedBox(width: 6),
-                      Text(
-                        '${band.label} ${((pct[band] ?? 0) * 100).round()}%',
-                        style: VayaTypography.tabularStyle(
-                          textTheme.labelSmall?.copyWith(
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-              ],
-            ),
-          ],
-        ),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }

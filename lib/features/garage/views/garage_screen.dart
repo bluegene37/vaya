@@ -7,6 +7,8 @@ import 'package:vaya/core/providers/settings_providers.dart';
 import 'package:vaya/core/theme/vaya_theme.dart';
 import 'package:vaya/core/utils/units_formatter.dart';
 import 'package:vaya/core/widgets/status_badge.dart';
+// Gene - Dec, 6, 2026: import NeuSurface for neumorphic garage cards
+import 'package:vaya/core/widgets/neu_surface.dart';
 import 'package:vaya/domain/models/enums.dart';
 import 'package:vaya/domain/models/vehicle.dart';
 import 'package:vaya/features/garage/providers/garage_providers.dart';
@@ -206,16 +208,23 @@ class _VehicleCard extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
     final accent = parseVehicleColor(v.colorHex);
 
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Stack(
+    // Gene - Dec, 6, 2026: render vehicle card on raised neumorphic surface
+    return NeuSurface(
+      style: NeuStyle.raised,
+      borderRadius: 20,
+      onTap: onTap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
+            child: Stack(
               children: [
-                VehicleCoverBanner(vehicle: v, height: 136),
+                VehicleCoverBanner(
+                  vehicle: v,
+                  height: 136,
+                  borderRadius: BorderRadius.circular(14),
+                ),
                 Positioned(
                   top: 10,
                   left: 10,
@@ -237,83 +246,83 @@ class _VehicleCard extends StatelessWidget {
                   ),
               ],
             ),
-            Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
+          ),
+          Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            v.displayName,
+                            style: textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          if (v.nickname.isNotEmpty)
                             Text(
-                              v.displayName,
-                              style: textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.w700,
+                              v.fullModelName,
+                              style: textTheme.bodySmall?.copyWith(
+                                color: scheme.onSurfaceVariant,
                               ),
                             ),
-                            if (v.nickname.isNotEmpty)
-                              Text(
-                                v.fullModelName,
-                                style: textTheme.bodySmall?.copyWith(
-                                  color: scheme.onSurfaceVariant,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                      if (v.horsepower != null)
-                        StatusBadge(
-                          label: '${v.horsepower} HP',
-                          color: scheme.secondary,
-                          icon: Icons.bolt_rounded,
-                          compact: true,
-                        ),
-                    ],
-                  ),
-                  if (v.engineSpec != null && v.engineSpec!.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    Text(
-                      v.engineSpec!,
-                      style: textTheme.bodySmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
+                        ],
                       ),
                     ),
+                    if (v.horsepower != null)
+                      StatusBadge(
+                        label: '${v.horsepower} HP',
+                        color: scheme.secondary,
+                        icon: Icons.bolt_rounded,
+                        compact: true,
+                      ),
                   ],
-                  const SizedBox(height: 12),
-                  Divider(
-                    height: 1,
-                    color: scheme.outlineVariant.withValues(alpha: 0.6),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      _MiniStat(
-                        label: 'Drives',
-                        value: item.totalDrives.toString(),
-                      ),
-                      _MiniStat(
-                        label: 'Distance',
-                        value: UnitsFormatter.formatDistance(
-                          item.totalDistanceMeters,
-                          unit,
-                        ),
-                      ),
-                      _MiniStat(
-                        label: 'Top Speed',
-                        value: item.topSpeedMps > 0
-                            ? UnitsFormatter.formatSpeed(item.topSpeedMps, unit)
-                            : '--',
-                      ),
-                    ],
+                ),
+                if (v.engineSpec != null && v.engineSpec!.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    v.engineSpec!,
+                    style: textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
                   ),
                 ],
-              ),
+                const SizedBox(height: 12),
+                Divider(
+                  height: 1,
+                  color: scheme.outlineVariant.withValues(alpha: 0.5),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    _MiniStat(
+                      label: 'Drives',
+                      value: item.totalDrives.toString(),
+                    ),
+                    _MiniStat(
+                      label: 'Distance',
+                      value: UnitsFormatter.formatDistance(
+                        item.totalDistanceMeters,
+                        unit,
+                      ),
+                    ),
+                    _MiniStat(
+                      label: 'Top Speed',
+                      value: item.topSpeedMps > 0
+                          ? UnitsFormatter.formatSpeed(item.topSpeedMps, unit)
+                          : '--',
+                    ),
+                  ],
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

@@ -8,6 +8,8 @@ import 'package:vaya/core/providers/settings_providers.dart';
 import 'package:vaya/core/theme/vaya_theme.dart';
 import 'package:vaya/core/utils/units_formatter.dart';
 import 'package:vaya/core/widgets/kpi_card.dart';
+// Gene - Dec, 6, 2026: use NeuSurface across Profile cards
+import 'package:vaya/core/widgets/neu_surface.dart';
 import 'package:vaya/core/widgets/status_badge.dart';
 import 'package:vaya/data/repositories/auth_repository.dart';
 import 'package:vaya/data/repositories/sync_repository.dart';
@@ -103,56 +105,60 @@ class ProfileScreen extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                children: [
-                  CircleAvatar(
-                    radius: 28,
-                    backgroundColor:
-                        VayaColors.racingOrange.withValues(alpha: 0.16),
-                    child: const Icon(
+          // Gene - Dec, 6, 2026: render driver header on raised neumorphic card
+          NeuSurface(
+            style: NeuStyle.raised,
+            borderRadius: 20,
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                NeuSurface(
+                  style: NeuStyle.inset,
+                  borderRadius: 28,
+                  width: 56,
+                  height: 56,
+                  child: Center(
+                    child: Icon(
                       Icons.sports_motorsports_rounded,
-                      color: VayaColors.racingOrange,
-                      size: 30,
+                      color: scheme.primary,
+                      size: 28,
                     ),
                   ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        profile?.displayName ?? 'Guest Driver',
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      Text(
+                        '@${profile?.username ?? 'driver'}',
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodySmall
+                            ?.copyWith(color: scheme.onSurfaceVariant),
+                      ),
+                      if (profile?.bio != null &&
+                          profile!.bio!.isNotEmpty) ...[
+                        const SizedBox(height: 4),
                         Text(
-                          profile?.displayName ?? 'Guest Driver',
-                          style: Theme.of(context).textTheme.titleLarge,
+                          profile.bio!,
+                          style: Theme.of(context).textTheme.bodySmall,
                         ),
-                        Text(
-                          '@${profile?.username ?? 'driver'}',
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodySmall
-                              ?.copyWith(color: scheme.onSurfaceVariant),
-                        ),
-                        if (profile?.bio != null &&
-                            profile!.bio!.isNotEmpty) ...[
-                          const SizedBox(height: 4),
-                          Text(
-                            profile.bio!,
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                        ],
                       ],
-                    ),
+                    ],
                   ),
-                  if (profile != null)
-                    IconButton(
-                      tooltip: 'Edit Profile',
-                      onPressed: () => _editProfile(context, ref, profile),
-                      icon: const Icon(Icons.edit_rounded),
-                    ),
-                ],
-              ),
+                ),
+                if (profile != null)
+                  IconButton(
+                    tooltip: 'Edit Profile',
+                    onPressed: () => _editProfile(context, ref, profile),
+                    icon: const Icon(Icons.edit_rounded),
+                  ),
+              ],
             ),
           ),
           const SizedBox(height: 20),
@@ -248,7 +254,9 @@ class ProfileScreen extends ConsumerWidget {
             isSupabaseConfigured: auth.isSupabaseAvailable,
           ),
           const SizedBox(height: 16),
-          Card(
+          NeuSurface(
+            style: NeuStyle.raised,
+            borderRadius: 18,
             child: ListTile(
               leading: const Icon(Icons.tune_rounded),
               title: const Text('Units, Maps & GPS Settings'),
@@ -282,32 +290,34 @@ class _CloudSyncCard extends ConsumerWidget {
     final isGuest = profile == null || profile!.isGuest;
 
     if (!isSupabaseConfigured) {
-      return Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const StatusBadge(
-                label: 'Offline Guest Mode',
-                color: VayaColors.telemetryCyan,
-                icon: Icons.cloud_off_rounded,
-              ),
-              const SizedBox(height: 10),
-              Text(
-                'Your garage, routes, and telemetry are stored locally in Drift SQLite.',
-                style: Theme.of(context).textTheme.bodyMedium,
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'To enable Supabase cloud sync, run with --dart-define=SUPABASE_URL=... and --dart-define=SUPABASE_ANON_KEY=.... See supabase/README.md.',
-                style: Theme.of(context)
-                    .textTheme
-                    .bodySmall
-                    ?.copyWith(color: scheme.onSurfaceVariant),
-              ),
-            ],
-          ),
+      return NeuSurface(
+        style: NeuStyle.raised,
+        borderRadius: 18,
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const StatusBadge(
+              label: 'Offline Guest Mode',
+              // Gene - Dec, 6, 2026: replace telemetryCyan with electricCobalt
+              // color: VayaColors.telemetryCyan,
+              color: VayaColors.electricCobalt,
+              icon: Icons.cloud_off_rounded,
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Your garage, routes, and telemetry are stored locally in Drift SQLite.',
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'To enable Supabase cloud sync, run with --dart-define=SUPABASE_URL=... and --dart-define=SUPABASE_ANON_KEY=.... See supabase/README.md.',
+              style: Theme.of(context)
+                  .textTheme
+                  .bodySmall
+                  ?.copyWith(color: scheme.onSurfaceVariant),
+            ),
+          ],
         ),
       );
     }

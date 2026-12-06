@@ -23,7 +23,8 @@ class SpeedometerGauge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    // Gene - Dec, 6, 2026: remove unused scheme after switching to VayaNeuTheme
+    // final scheme = Theme.of(context).colorScheme;
     final activeColor = SpeedColorRamp.colorForSpeed(speedMps);
     final speedStr = UnitsFormatter.formatSpeed(
       speedMps,
@@ -34,40 +35,74 @@ class SpeedometerGauge extends StatelessWidget {
     // Scale arc up to 240 km/h (66.7 m/s) or higher if user exceeds it.
     final fullScaleMps = math.max(66.7, maxSpeedMps * 1.1);
 
-    return SizedBox(
+    final neu = VayaNeuTheme.of(context);
+    final innerSize = size * 0.72;
+
+    // Gene - Dec, 6, 2026: sculpt SpeedometerGauge as raised outer ring + sunken dial well
+    return Container(
       width: size,
       height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [neu.convexStart, neu.convexEnd],
+        ),
+        border: Border.all(color: neu.rimColor.withValues(alpha: 0.4)),
+        boxShadow: [
+          BoxShadow(
+            color: neu.lightShadow.withValues(alpha: 0.65),
+            offset: const Offset(-4, -4),
+            blurRadius: 10,
+          ),
+          BoxShadow(
+            color: neu.darkShadow.withValues(alpha: 0.85),
+            offset: const Offset(5, 5),
+            blurRadius: 12,
+          ),
+        ],
+      ),
       child: CustomPaint(
         painter: _SpeedometerArcPainter(
           progress: (speedMps / fullScaleMps).clamp(0.0, 1.0),
           peakProgress: (maxSpeedMps / fullScaleMps).clamp(0.0, 1.0),
           activeColor: activeColor,
-          trackColor: scheme.surfaceContainerHighest,
+          trackColor: neu.inset,
         ),
         child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                speedStr,
-                style: VayaTypography.tabularStyle(
-                  Theme.of(context).textTheme.displaySmall?.copyWith(
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -1.5,
-                        height: 1.0,
+          child: Container(
+            width: innerSize,
+            height: innerSize,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: neu.inset,
+              border: Border.all(color: neu.darkShadow.withValues(alpha: 0.5)),
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  speedStr,
+                  style: VayaTypography.tabularStyle(
+                    Theme.of(context).textTheme.headlineLarge?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -1.2,
+                          height: 1.0,
+                        ),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  unitStr,
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: activeColor,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 1.4,
                       ),
                 ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                unitStr,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: activeColor,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 1.4,
-                    ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

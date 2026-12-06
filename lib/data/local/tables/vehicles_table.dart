@@ -11,7 +11,9 @@ class Vehicles extends Table {
   TextColumn get model => text()();
   IntColumn get year => integer().nullable()();
   TextColumn get trim => text().nullable()();
-  TextColumn get colorHex => text().withDefault(const Constant('#FF4D1A'))();
+  // Gene - Dec, 6, 2026: use Electric Emerald default column color
+  // TextColumn get colorHex => text().withDefault(const Constant('#FF4D1A'))();
+  TextColumn get colorHex => text().withDefault(const Constant('#10D9A3'))();
   TextColumn get engineSpec => text().nullable()();
   IntColumn get horsepower => integer().nullable()();
   TextColumn get modsJson => text().withDefault(const Constant('[]'))();

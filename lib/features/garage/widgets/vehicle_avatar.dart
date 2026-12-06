@@ -10,7 +10,9 @@ Color parseVehicleColor(String hex) {
     final val = int.tryParse('FF$cleaned', radix: 16);
     if (val != null) return Color(val);
   }
-  return const Color(0xFFFF4D1A);
+  // Gene - Dec, 6, 2026: replace orange fallback with Electric Emerald
+  // return const Color(0xFFFF4D1A);
+  return const Color(0xFF10D9A3);
 }
 
 class VehicleCoverBanner extends StatelessWidget {
