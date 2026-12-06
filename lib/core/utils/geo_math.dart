@@ -1,0 +1,471 @@
+import 'dart:collection';
+import 'dart:math' as math;
+import 'package:latlong2/latlong.dart';
+import 'package:vaya/domain/models/drive.dart';
+import 'package:xml/xml.dart';
+
+class GpsFilterResult {
+  const GpsFilterResult({
+    required this.accepted,
+    required this.smoothedSpeedMps,
+    required this.distanceDeltaM,
+    required this.sustainedPeakMps,
+  });
+
+  final bool accepted;
+  final double smoothedSpeedMps;
+  final double distanceDeltaM;
+  final double sustainedPeakMps;
+}
+
+class GpsNoiseFilter {
+  GpsNoiseFilter({
+    this.maxAccuracyMeters = 35.0,
+    this.maxPlausibleSpeedMps = 115.0,
+    this.maxAccelerationMps2 = 28.0,
+  });
+
+  final double maxAccuracyMeters;
+  final double maxPlausibleSpeedMps;
+  final double maxAccelerationMps2;
+
+  RoutePointData? _previousAccepted;
+  double? _previousValidSpeedMps;
+  double _sustainedPeakMps = 0;
+  final Queue<double> _recentSpeeds = Queue<double>();
+
+  double get sustainedPeakMps => _sustainedPeakMps;
+
+  void seedPeak(double peakMps) {
+    if (peakMps > _sustainedPeakMps) {
+      _sustainedPeakMps = peakMps;
+    }
+  }
+
+  /// Clears continuity across a pause so the straight-line jump on resume
+  /// is not added to distance or rejected as a teleport.
+  void breakSegment() {
+    _previousAccepted = null;
+    _previousValidSpeedMps = null;
+    _recentSpeeds.clear();
+  }
+
+  void reset() {
+    breakSegment();
+    _sustainedPeakMps = 0;
+  }
+
+  GpsFilterResult ingest(RoutePointData point) {
+    if (point.accuracyM > maxAccuracyMeters || point.accuracyM < 0) {
+      return GpsFilterResult(
+        accepted: false,
+        smoothedSpeedMps: _currentSmoothedSpeed(),
+        distanceDeltaM: 0,
+        sustainedPeakMps: _sustainedPeakMps,
+      );
+    }
+
+    final prev = _previousAccepted;
+    if (prev == null) {
+      final rawSpeed = point.speedMps >= 0
+          ? math.min(point.speedMps, maxPlausibleSpeedMps)
+          : 0.0;
+      _recordAccepted(point, rawSpeed);
+      return GpsFilterResult(
+        accepted: true,
+        smoothedSpeedMps: _currentSmoothedSpeed(),
+        distanceDeltaM: 0,
+        sustainedPeakMps: _sustainedPeakMps,
+      );
+    }
+
+    final dtSec = (point.recordedAtMs - prev.recordedAtMs) / 1000.0;
+    if (dtSec <= 0) {
+      return GpsFilterResult(
+        accepted: false,
+        smoothedSpeedMps: _currentSmoothedSpeed(),
+        distanceDeltaM: 0,
+        sustainedPeakMps: _sustainedPeakMps,
+      );
+    }
+
+    final distanceM = GeoMath.haversineMeters(
+      prev.lat,
+      prev.lng,
+      point.lat,
+      point.lng,
+    );
+    final impliedSpeedMps = distanceM / dtSec;
+
+    if (impliedSpeedMps > maxPlausibleSpeedMps) {
+      return GpsFilterResult(
+        accepted: false,
+        smoothedSpeedMps: _currentSmoothedSpeed(),
+        distanceDeltaM: 0,
+        sustainedPeakMps: _sustainedPeakMps,
+      );
+    }
+
+    final rawSpeed = point.speedMps >= 0
+        ? math.min(point.speedMps, maxPlausibleSpeedMps)
+        : math.min(impliedSpeedMps, maxPlausibleSpeedMps);
+
+    if (dtSec <= 10.0 && dtSec >= 0.5 && _previousValidSpeedMps != null) {
+      final accel = (rawSpeed - _previousValidSpeedMps!).abs() / dtSec;
+      if (accel > maxAccelerationMps2) {
+        return GpsFilterResult(
+          accepted: false,
+          smoothedSpeedMps: _currentSmoothedSpeed(),
+          distanceDeltaM: 0,
+          sustainedPeakMps: _sustainedPeakMps,
+        );
+      }
+    }
+
+    _recordAccepted(point, rawSpeed);
+    return GpsFilterResult(
+      accepted: true,
+      smoothedSpeedMps: _currentSmoothedSpeed(),
+      distanceDeltaM: distanceM,
+      sustainedPeakMps: _sustainedPeakMps,
+    );
+  }
+
+  void _recordAccepted(RoutePointData point, double rawSpeed) {
+    final prevSpeed = _previousValidSpeedMps;
+    if (prevSpeed != null) {
+      // Require two consecutive valid points to confirm a peak speed PR.
+      final confirmed = math.min(prevSpeed, rawSpeed);
+      if (confirmed > _sustainedPeakMps) {
+        _sustainedPeakMps = confirmed;
+      }
+    }
+    _previousValidSpeedMps = rawSpeed;
+    _previousAccepted = point;
+
+    _recentSpeeds.addLast(rawSpeed);
+    if (_recentSpeeds.length > 3) {
+      _recentSpeeds.removeFirst();
+    }
+  }
+
+  double _currentSmoothedSpeed() {
+    if (_recentSpeeds.isEmpty) return 0;
+    var sum = 0.0;
+    for (final s in _recentSpeeds) {
+      sum += s;
+    }
+    return sum / _recentSpeeds.length;
+  }
+}
+
+abstract final class GeoMath {
+  static const double _earthRadiusMeters = 6371000.0;
+
+  static double haversineMeters(
+    double lat1,
+    double lng1,
+    double lat2,
+    double lng2,
+  ) {
+    final dLat = _toRad(lat2 - lat1);
+    final dLng = _toRad(lng2 - lng1);
+    final a = math.sin(dLat / 2) * math.sin(dLat / 2) +
+        math.cos(_toRad(lat1)) *
+            math.cos(_toRad(lat2)) *
+            math.sin(dLng / 2) *
+            math.sin(dLng / 2);
+    final c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
+    return _earthRadiusMeters * c;
+  }
+
+  static double _toRad(double deg) => deg * (math.pi / 180.0);
+
+  static double computeElevationGain(
+    List<RoutePointData> points, {
+    double deadbandMeters = 3.0,
+  }) {
+    if (points.length < 2) return 0;
+    var gain = 0.0;
+    var anchorAlt = points.first.altitudeM;
+
+    for (var i = 1; i < points.length; i++) {
+      final alt = points[i].altitudeM;
+      final diff = alt - anchorAlt;
+      if (diff >= deadbandMeters) {
+        gain += diff;
+        anchorAlt = alt;
+      } else if (diff <= -deadbandMeters) {
+        anchorAlt = alt;
+      }
+    }
+    return gain;
+  }
+
+  static List<LatLng> douglasPeuckerSimplify(
+    List<LatLng> points,
+    double toleranceMeters,
+  ) {
+    if (points.length <= 2 || toleranceMeters <= 0) {
+      return List<LatLng>.from(points);
+    }
+
+    var maxDist = 0.0;
+    var index = 0;
+    final start = points.first;
+    final end = points.last;
+
+    for (var i = 1; i < points.length - 1; i++) {
+      final d = _perpendicularDistanceMeters(points[i], start, end);
+      if (d > maxDist) {
+        maxDist = d;
+        index = i;
+      }
+    }
+
+    if (maxDist > toleranceMeters) {
+      final left = douglasPeuckerSimplify(
+        points.sublist(0, index + 1),
+        toleranceMeters,
+      );
+      final right = douglasPeuckerSimplify(
+        points.sublist(index),
+        toleranceMeters,
+      );
+      return [...left.sublist(0, left.length - 1), ...right];
+    }
+
+    return [start, end];
+  }
+
+  static double _perpendicularDistanceMeters(
+    LatLng point,
+    LatLng lineStart,
+    LatLng lineEnd,
+  ) {
+    if (lineStart.latitude == lineEnd.latitude &&
+        lineStart.longitude == lineEnd.longitude) {
+      return haversineMeters(
+        point.latitude,
+        point.longitude,
+        lineStart.latitude,
+        lineStart.longitude,
+      );
+    }
+
+    // Equirectangular local projection in meters around lineStart.
+    final refLatRad = _toRad(lineStart.latitude);
+    final metersPerLat = 111132.92;
+    final metersPerLng = 111319.49 * math.cos(refLatRad);
+
+    final px = (point.longitude - lineStart.longitude) * metersPerLng;
+    final py = (point.latitude - lineStart.latitude) * metersPerLat;
+    final ex = (lineEnd.longitude - lineStart.longitude) * metersPerLng;
+    final ey = (lineEnd.latitude - lineStart.latitude) * metersPerLat;
+
+    final num = (ey * px - ex * py).abs();
+    final den = math.sqrt(ex * ex + ey * ey);
+    return den == 0 ? 0 : num / den;
+  }
+
+  static List<TelemetrySample> downsampleTelemetry(
+    List<RoutePointData> points, {
+    int maxSamples = 350,
+  }) {
+    if (points.isEmpty) return const [];
+
+    final total = points.length;
+    final startMs = points.first.recordedAtMs;
+    final cumulative = <double>[0.0];
+    for (var i = 1; i < total; i++) {
+      final seg = haversineMeters(
+        points[i - 1].lat,
+        points[i - 1].lng,
+        points[i].lat,
+        points[i].lng,
+      );
+      cumulative.add(cumulative.last + seg);
+    }
+
+    if (total <= maxSamples) {
+      return [
+        for (var i = 0; i < total; i++)
+          TelemetrySample(
+            lat: points[i].lat,
+            lng: points[i].lng,
+            speedMps: math.max(0, points[i].speedMps),
+            altitudeM: points[i].altitudeM,
+            distanceFromStartM: cumulative[i],
+            elapsedSec: math.max(
+              0,
+              ((points[i].recordedAtMs - startMs) / 1000).round(),
+            ),
+          ),
+      ];
+    }
+
+    final samples = <TelemetrySample>[];
+    final step = (total - 1) / (maxSamples - 1);
+    var lastIndex = -1;
+    for (var s = 0; s < maxSamples; s++) {
+      final idx = s == maxSamples - 1 ? total - 1 : (s * step).round();
+      if (idx == lastIndex) continue;
+      lastIndex = idx;
+      final p = points[idx];
+      samples.add(
+        TelemetrySample(
+          lat: p.lat,
+          lng: p.lng,
+          speedMps: math.max(0, p.speedMps),
+          altitudeM: p.altitudeM,
+          distanceFromStartM: cumulative[idx],
+          elapsedSec: math.max(0, ((p.recordedAtMs - startMs) / 1000).round()),
+        ),
+      );
+    }
+    return samples;
+  }
+
+  static String encodePolyline(List<LatLng> points) {
+    final buffer = StringBuffer();
+    var prevLat = 0;
+    var prevLng = 0;
+
+    for (final point in points) {
+      final lat = (point.latitude * 1e5).round();
+      final lng = (point.longitude * 1e5).round();
+      _encodeValue(lat - prevLat, buffer);
+      _encodeValue(lng - prevLng, buffer);
+      prevLat = lat;
+      prevLng = lng;
+    }
+    return buffer.toString();
+  }
+
+  static void _encodeValue(int value, StringBuffer buffer) {
+    var v = value < 0 ? ~(value << 1) : (value << 1);
+    while (v >= 0x20) {
+      buffer.writeCharCode((0x20 | (v & 0x1f)) + 63);
+      v >>= 5;
+    }
+    buffer.writeCharCode(v + 63);
+  }
+
+  static List<LatLng> decodePolyline(String encoded) {
+    if (encoded.isEmpty) return const [];
+    final points = <LatLng>[];
+    var index = 0;
+    var lat = 0;
+    var lng = 0;
+
+    while (index < encoded.length) {
+      final latDelta = _decodeNext(encoded, () => index++);
+      if (latDelta == null) break;
+      final lngDelta = _decodeNext(encoded, () => index++);
+      if (lngDelta == null) break;
+
+      lat += latDelta;
+      lng += lngDelta;
+      points.add(LatLng(lat / 1e5, lng / 1e5));
+    }
+
+    return points;
+  }
+
+  static int? _decodeNext(String encoded, int Function() nextIdx) {
+    var shift = 0;
+    var result = 0;
+    while (true) {
+      final idx = nextIdx();
+      if (idx >= encoded.length) return null;
+      final b = encoded.codeUnitAt(idx) - 63;
+      result |= (b & 0x1f) << shift;
+      shift += 5;
+      if (b < 0x20) break;
+    }
+    return (result & 1) != 0 ? ~(result >> 1) : (result >> 1);
+  }
+
+  static String exportDriveToGpx(
+    DriveRecord drive,
+    List<RoutePointData> rawPoints,
+  ) {
+    final builder = XmlBuilder();
+    builder.processing('xml', 'version="1.0" encoding="UTF-8"');
+    builder.element(
+      'gpx',
+      attributes: {
+        'version': '1.1',
+        'creator': 'Vaya Telemetry',
+        'xmlns': 'http://www.topografix.com/GPX/1/1',
+      },
+      nest: () {
+        builder.element(
+          'metadata',
+          nest: () {
+            builder.element('name', nest: drive.title);
+            builder.element(
+              'time',
+              nest: drive.startedAt.toUtc().toIso8601String(),
+            );
+          },
+        );
+        builder.element(
+          'trk',
+          nest: () {
+            builder.element('name', nest: drive.title);
+            builder.element('type', nest: drive.mode.label);
+            builder.element(
+              'trkseg',
+              nest: () {
+                if (rawPoints.isNotEmpty) {
+                  for (final p in rawPoints) {
+                    builder.element(
+                      'trkpt',
+                      attributes: {
+                        'lat': p.lat.toStringAsFixed(6),
+                        'lon': p.lng.toStringAsFixed(6),
+                      },
+                      nest: () {
+                        builder.element(
+                          'ele',
+                          nest: p.altitudeM.toStringAsFixed(1),
+                        );
+                        builder.element(
+                          'time',
+                          nest: p.timestamp.toUtc().toIso8601String(),
+                        );
+                      },
+                    );
+                  }
+                } else {
+                  for (final s in drive.telemetrySamples) {
+                    final ptTime = drive.startedAt
+                        .add(Duration(seconds: s.elapsedSec))
+                        .toUtc()
+                        .toIso8601String();
+                    builder.element(
+                      'trkpt',
+                      attributes: {
+                        'lat': s.lat.toStringAsFixed(6),
+                        'lon': s.lng.toStringAsFixed(6),
+                      },
+                      nest: () {
+                        builder.element(
+                          'ele',
+                          nest: s.altitudeM.toStringAsFixed(1),
+                        );
+                        builder.element('time', nest: ptTime);
+                      },
+                    );
+                  }
+                }
+              },
+            );
+          },
+        );
+      },
+    );
+    return builder.buildDocument().toXmlString(pretty: true);
+  }
+}

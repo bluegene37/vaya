@@ -1,0 +1,533 @@
+// Gene - Dec, 6, 2026: use material_ui instead of deprecated flutter/material
+// import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
+import 'package:vaya/core/providers/settings_providers.dart';
+import 'package:vaya/core/theme/vaya_theme.dart';
+import 'package:vaya/core/utils/units_formatter.dart';
+import 'package:vaya/core/widgets/route_thumbnail_painter.dart';
+import 'package:vaya/core/widgets/status_badge.dart';
+import 'package:vaya/data/repositories/drive_repository.dart';
+import 'package:vaya/data/repositories/sync_repository.dart';
+import 'package:vaya/domain/models/drive.dart';
+import 'package:vaya/domain/models/driver_profile.dart';
+import 'package:vaya/domain/models/enums.dart';
+import 'package:vaya/domain/models/vehicle.dart';
+import 'package:vaya/features/drives/providers/drives_providers.dart';
+import 'package:vaya/features/garage/providers/garage_providers.dart';
+
+class DrivesScreen extends ConsumerStatefulWidget {
+  const DrivesScreen({super.key});
+
+  @override
+  ConsumerState<DrivesScreen> createState() => _DrivesScreenState();
+}
+
+class _DrivesScreenState extends ConsumerState<DrivesScreen> {
+  bool _seedingSample = false;
+
+  Future<void> _seedSample() async {
+    setState(() => _seedingSample = true);
+    try {
+      final created = await ref.read(driveRepositoryProvider).seedSampleDrive();
+      if (mounted) {
+        context.push('/drives/${created.id}');
+      }
+    } finally {
+      if (mounted) setState(() => _seedingSample = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final drivesAsync = ref.watch(filteredDrivesFeedProvider);
+    final records =
+        ref.watch(personalRecordsProvider).value ?? const PersonalRecords();
+    final garage = ref.watch(garageVehiclesProvider).value ?? const [];
+    final filter = ref.watch(drivesFilterProvider);
+    final syncStatus = ref.watch(syncStatusProvider);
+    final unit = ref.watch(appSettingsProvider).unitSystem;
+    final scheme = Theme.of(context).colorScheme;
+
+    final vehicleLookup = {
+      for (final item in garage) item.vehicle.id: item.vehicle,
+    };
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Row(
+          children: [
+            Icon(Icons.speed_rounded, color: VayaColors.racingOrange),
+            SizedBox(width: 8),
+            Text('VAYA'),
+          ],
+        ),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: GestureDetector(
+              onTap: () => context.go('/profile'),
+              child: _SyncPill(snapshot: syncStatus),
+            ),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+        children: [
+          _HeroSummaryCard(records: records, unit: unit),
+          const SizedBox(height: 12),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                ChoiceChip(
+                  label: const Text('All'),
+                  selected:
+                      filter.vehicleType == null && filter.vehicleId == null,
+                  onSelected: (_) =>
+                      ref.read(drivesFilterProvider.notifier).clear(),
+                ),
+                const SizedBox(width: 8),
+                ChoiceChip(
+                  avatar: const Icon(Icons.directions_car_rounded, size: 15),
+                  label: const Text('Cars'),
+                  selected: filter.vehicleType == VehicleType.car,
+                  onSelected: (_) => ref
+                      .read(drivesFilterProvider.notifier)
+                      .setVehicleType(VehicleType.car),
+                ),
+                const SizedBox(width: 8),
+                ChoiceChip(
+                  avatar: const Icon(Icons.two_wheeler_rounded, size: 15),
+                  label: const Text('Motorcycles'),
+                  selected: filter.vehicleType == VehicleType.motorcycle,
+                  onSelected: (_) => ref
+                      .read(drivesFilterProvider.notifier)
+                      .setVehicleType(VehicleType.motorcycle),
+                ),
+                for (final item in garage) ...[
+                  const SizedBox(width: 8),
+                  ChoiceChip(
+                    label: Text(item.vehicle.displayName),
+                    selected: filter.vehicleId == item.vehicle.id,
+                    onSelected: (_) => ref
+                        .read(drivesFilterProvider.notifier)
+                        .setVehicleId(item.vehicle.id),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          drivesAsync.when(
+            loading: () => const Padding(
+              padding: EdgeInsets.all(36),
+              child: Center(child: CircularProgressIndicator()),
+            ),
+            error: (err, _) => Text('Error loading drives: $err'),
+            data: (drives) {
+              if (drives.isEmpty) {
+                return Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      children: [
+                        Icon(
+                          Icons.route_rounded,
+                          size: 48,
+                          color: scheme.primary,
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          'No drives logged yet',
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Record your first cruise or canyon run, or load a sample drive to explore speed maps, charts, and Brag Cards.',
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodyMedium
+                              ?.copyWith(color: scheme.onSurfaceVariant),
+                        ),
+                        const SizedBox(height: 18),
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 10,
+                          alignment: WrapAlignment.center,
+                          children: [
+                            FilledButton.icon(
+                              onPressed: () => context.go('/record'),
+                              icon: const Icon(Icons.play_arrow_rounded),
+                              label: const Text('Start First Drive'),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: _seedingSample ? null : _seedSample,
+                              icon: _seedingSample
+                                  ? const SizedBox(
+                                      height: 16,
+                                      width: 16,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Icon(Icons.auto_awesome_rounded),
+                              label: const Text('Load Sample Drive'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }
+
+              return Column(
+                children: [
+                  for (final drive in drives) ...[
+                    _DriveFeedCard(
+                      drive: drive,
+                      vehicle: drive.vehicleId != null
+                          ? vehicleLookup[drive.vehicleId!]
+                          : null,
+                      unit: unit,
+                      isTopSpeedPr: records.topSpeedDriveId == drive.id &&
+                          records.topSpeedMps > 0,
+                      isLongestPr: records.longestDriveId == drive.id &&
+                          records.longestDistanceMeters > 0,
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _HeroSummaryCard extends StatelessWidget {
+  const _HeroSummaryCard({required this.records, required this.unit});
+
+  final PersonalRecords records;
+  final UnitSystem unit;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    // Gene - Dec, 6, 2026: remove unused textTheme variable
+    // final textTheme = Theme.of(context).textTheme;
+
+    return Card(
+      color: scheme.surfaceContainerLow,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          children: [
+            _HeroMetric(
+              label: 'TOTAL DIST',
+              value: UnitsFormatter.formatDistance(
+                records.totalDistanceMeters,
+                unit,
+              ),
+              accent: scheme.secondary,
+            ),
+            _HeroMetric(
+              label: 'DRIVES',
+              value: records.totalDrives.toString(),
+            ),
+            _HeroMetric(
+              label: 'TOP SPEED PR',
+              value: records.topSpeedMps > 0
+                  ? UnitsFormatter.formatSpeed(records.topSpeedMps, unit)
+                  : '--',
+              accent: VayaColors.racingOrange,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HeroMetric extends StatelessWidget {
+  const _HeroMetric({
+    required this.label,
+    required this.value,
+    this.accent,
+  });
+
+  final String label;
+  final String value;
+  final Color? accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    return Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: textTheme.labelSmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+              fontSize: 10,
+              letterSpacing: 0.7,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            value,
+            style: VayaTypography.tabularStyle(
+              textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w800,
+                color: accent ?? scheme.onSurface,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SyncPill extends StatelessWidget {
+  const _SyncPill({required this.snapshot});
+
+  final SyncStatusSnapshot snapshot;
+
+  @override
+  Widget build(BuildContext context) {
+    return switch (snapshot.phase) {
+      SyncEnginePhase.syncing => const StatusBadge(
+          label: 'Syncing',
+          color: VayaColors.telemetryCyan,
+          compact: true,
+        ),
+      SyncEnginePhase.synced => const StatusBadge(
+          label: 'Cloud Synced',
+          color: VayaColors.success,
+          compact: true,
+        ),
+      SyncEnginePhase.offline => const StatusBadge(
+          label: 'Offline',
+          color: VayaColors.warning,
+          compact: true,
+        ),
+      SyncEnginePhase.error => const StatusBadge(
+          label: 'Sync Error',
+          color: VayaColors.error,
+          compact: true,
+        ),
+      SyncEnginePhase.unconfigured || SyncEnginePhase.localGuest => const StatusBadge(
+          label: 'Local Mode',
+          color: VayaColors.telemetryCyan,
+          compact: true,
+        ),
+      SyncEnginePhase.idle => StatusBadge(
+          label: snapshot.pendingCount > 0
+              ? '${snapshot.pendingCount} Pending'
+              : 'Ready',
+          color: VayaColors.success,
+          compact: true,
+        ),
+    };
+  }
+}
+
+class _DriveFeedCard extends StatelessWidget {
+  const _DriveFeedCard({
+    required this.drive,
+    required this.vehicle,
+    required this.unit,
+    required this.isTopSpeedPr,
+    required this.isLongestPr,
+  });
+
+  final DriveRecord drive;
+  final Vehicle? vehicle;
+  final UnitSystem unit;
+  final bool isTopSpeedPr;
+  final bool isLongestPr;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final dateLabel = DateFormat('MMM d, y • h:mm a')
+        .format(drive.startedAt.toLocal());
+
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => context.push('/drives/${drive.id}'),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              height: 112,
+              width: double.infinity,
+              color: const Color(0xFF0A0D12),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  CustomPaint(
+                    painter: RouteThumbnailPainter(
+                      samples: drive.telemetrySamples,
+                      strokeWidth: 3.4,
+                    ),
+                  ),
+                  Positioned(
+                    top: 10,
+                    left: 10,
+                    child: StatusBadge(
+                      label: drive.mode.label,
+                      color: VayaColors.racingOrange,
+                      icon: drive.mode.icon,
+                      compact: true,
+                    ),
+                  ),
+                  if (isTopSpeedPr || isLongestPr)
+                    Positioned(
+                      top: 10,
+                      right: 10,
+                      child: StatusBadge(
+                        label: isTopSpeedPr ? 'TOP SPEED PR' : 'LONGEST PR',
+                        color: VayaColors.warning,
+                        icon: Icons.emoji_events_rounded,
+                        compact: true,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              drive.title,
+                              style: textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              vehicle == null
+                                  ? dateLabel
+                                  : '${vehicle!.displayName} • $dateLabel',
+                              style: textTheme.bodySmall?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Share Brag Card',
+                        onPressed: () =>
+                            context.push('/drives/${drive.id}/share'),
+                        icon: const Icon(Icons.ios_share_rounded),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      _CardStat(
+                        label: 'Distance',
+                        value: UnitsFormatter.formatDistance(
+                          drive.distanceMeters,
+                          unit,
+                        ),
+                      ),
+                      _CardStat(
+                        label: 'Time',
+                        value: UnitsFormatter.formatDuration(
+                          drive.movingDurationSec > 0
+                              ? drive.movingDurationSec
+                              : drive.durationSec,
+                        ),
+                      ),
+                      _CardStat(
+                        label: 'Top Speed',
+                        value: UnitsFormatter.formatSpeed(
+                          drive.maxSpeedMps,
+                          unit,
+                        ),
+                        color: VayaColors.speedPeak,
+                      ),
+                      _CardStat(
+                        label: 'Avg',
+                        value: UnitsFormatter.formatSpeed(
+                          drive.avgSpeedMps,
+                          unit,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CardStat extends StatelessWidget {
+  const _CardStat({
+    required this.label,
+    required this.value,
+    this.color,
+  });
+
+  final String label;
+  final String value;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    return Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: VayaTypography.tabularStyle(
+              textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: color ?? scheme.onSurface,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

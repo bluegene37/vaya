@@ -1,0 +1,147 @@
+# Vaya
+
+**Vaya** is an offline-first route, speed, and telemetry tracker built for car drivers and motorcycle riders. Manage your vehicles in **My Garage**, record live drives with a digital cockpit HUD, inspect speed-colored routes and scrubbable telemetry charts, and export high-DPI **Brag Cards** to share your runs.
+
+---
+
+## Features
+
+- **My Garage (Cars & Motorcycles)**
+  - Track cars and motorcycles with cover photos, year/make/model/trim, engine specs, horsepower, custom accent colors, mod tags, and primary-vehicle selection.
+  - Automatic per-vehicle lifetime rollups: total drives, total distance, and highest recorded speed.
+- **Live Drive Recorder & Demo Simulator**
+  - Interactive `flutter_map` canvas with live speed-colored route polylines and pulsing position marker.
+  - Digital tachometer/speedometer HUD with tabular figures (`km/h` or `mph`), top speed, average speed, distance, moving/elapsed time, and elevation gain.
+  - **Anti-glitch GPS filter**: drops low-accuracy fixes (`> 35 m`), rejects teleport spikes, and requires two consecutive valid readings before setting a Peak Speed PR.
+  - **Crash-safe checkpointing**: batches raw GPS points into Drift SQLite every 5 seconds / 10 points with automatic recovery on relaunch.
+  - Built-in **Demo Drive Simulator** to test live telemetry, charts, and share cards indoors without driving.
+- **Drive History & Telemetry Replay**
+  - Filterable drive feed with fast custom-painted route thumbnails, mode chips (`Road Cruise`, `Scenic Tour`, `Twisties`, `Track Day`), and PR trophy badges.
+  - Full-route `flutter_map` replay with Start, Finish, and Peak Speed pins, speed-zone percentage breakdown, scrubbable `fl_chart` speed/elevation trace synced to a live map cursor, and **GPX 1.1 export**.
+- **Brag Card Studio**
+  - Export crisp 3x PNG share graphics via `share_plus` in `9:16` Story or `1:1` Square formats across three templates:
+    - **Telemetry Dark**: carbon backdrop, speed-colored route artwork, peak/avg stats, and vehicle badge.
+    - **Carbon Poster**: full-bleed car/bike or drive background photo with dark gradient scrim.
+    - **Sticker Overlay**: transparent-alpha route trace and stats ready to layer over social photos or stories.
+- **Offline-First Storage & Cloud Sync**
+  - Works completely offline in **Guest Mode** using local Drift SQLite.
+  - Optional **Supabase Cloud** integration (`profiles`, `vehicles`, `drives`, Storage buckets, and Row-Level Security) with a transactional outbox and one-tap **Guest → Cloud** data migration.
+
+---
+
+## Tech Stack
+
+| Layer | Technology |
+| --- | --- |
+| Framework | Flutter (`3.50+`) & Dart (`3.14+`) |
+| State Management | `flutter_riverpod` (Riverpod 3 `Notifier` / `StreamProvider`) |
+| Local Database | `drift` + `drift_flutter` (SQLite) |
+| Cloud Backend | `supabase_flutter` (Auth, Postgres + RLS, Storage) |
+| Maps & GPS | `flutter_map` (CARTO Dark Matter / Voyager / OSM), `geolocator`, `latlong2` |
+| Charts & Media | `fl_chart`, `share_plus`, `image_picker`, `wakelock_plus` |
+| Routing | `go_router` (`StatefulShellRoute.indexedStack`) |
+
+---
+
+## Project Structure
+
+```text
+lib/
+├── main.dart / app.dart
+├── core/
+│   ├── config/          # Runtime --dart-define environment config
+│   ├── providers/       # Database, SharedPreferences, settings & map tile providers
+│   ├── router/          # GoRouter shell and detail/studio routes
+│   ├── theme/           # Dark & Light Material 3 motorsport themes
+│   ├── utils/           # GeoMath, GpsNoiseFilter, Polyline, GPX, UnitsFormatter, SpeedColorRamp
+│   └── widgets/         # KpiCard, StatusBadge, RouteThumbnailPainter
+├── data/
+│   ├── local/           # Drift tables, DAOs, AppDatabase, mappers
+│   ├── remote/          # Nullable SupabaseClient provider & sync service
+│   ├── repositories/    # AuthRepository, VehicleRepository, DriveRepository, SyncRepository
+│   └── services/        # LocationTrackerService (GPS + Demo Simulator), MediaService
+├── domain/models/       # Vehicle, DriveRecord, TelemetrySample, DriverProfile, PersonalRecords
+└── features/
+    ├── drives/          # Drives feed, DriveDetailScreen, TelemetryChart, SpeedZonesBar
+    ├── garage/          # GarageScreen, VehicleFormScreen, VehicleDetailScreen
+    ├── profile/         # ProfileScreen, AuthSheet, SettingsScreen
+    ├── recorder/        # LiveRecorderScreen, SpeedometerGauge, RecorderNotifier, SaveDriveSheet
+    └── share_card/      # BragCardStudioScreen, BragCardCanvas, BragCardRenderer
+supabase/
+├── migrations/          # Initial Postgres schema, triggers, RLS, and storage policies
+└── README.md            # Supabase setup guide
+test/                    # Unit, Drift DB, recorder lifecycle, and widget smoke tests
+```
+
+---
+
+## Getting Started
+
+### Prerequisites
+- Flutter `3.50.1` or newer (`dart 3.14+`)
+- Xcode (for iOS / macOS) and/or Android Studio / Android SDK
+
+### 1. Install Dependencies & Generate Drift Code
+
+```bash
+flutter pub get
+dart run build_runner build --delete-conflicting-outputs
+```
+
+### 2. Run in Offline Guest Mode
+
+Vaya runs out of the box with zero cloud setup required:
+
+```bash
+flutter run
+```
+
+### 3. Enable Supabase Cloud Sync (Optional)
+
+1. Apply [`supabase/migrations/0001_initial_schema.sql`](supabase/migrations/0001_initial_schema.sql) to your Supabase project (see [`supabase/README.md`](supabase/README.md)).
+2. Pass your project URL and public anon key via `--dart-define` (never commit real keys):
+
+```bash
+flutter run \
+  --dart-define=SUPABASE_URL=https://your-project-ref.supabase.co \
+  --dart-define=SUPABASE_ANON_KEY=your-public-anon-key
+```
+
+### iOS Signing Note
+When running on a physical iOS device, open `ios/Runner.xcworkspace` in Xcode and select your personal Apple Development Team locally under **Runner → Signing & Capabilities** (do not commit personal Team IDs to source control).
+
+---
+
+## Verification & Tests
+
+```bash
+flutter analyze
+flutter test
+```
+
+---
+
+## Roadmap (Phase 2)
+- Public driver profiles and follow graph
+- Community route discovery feed with kudos and comments
+- Closed-course Track Day segment leaderboards
+
+<!-- Gene - Dec, 6, 2026: original Flutter template README archived below
+# vaya
+
+A new Flutter project.
+
+## Getting Started
+
+This project is a starting point for a Flutter application.
+
+A few resources to get you started if this is your first Flutter project:
+
+- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
+- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
+- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+
+For help getting started with Flutter development, view the
+[online documentation](https://docs.flutter.dev/), which offers tutorials,
+samples, guidance on mobile development, and a full API reference.
+-->

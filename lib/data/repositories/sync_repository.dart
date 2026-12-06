@@ -1,0 +1,265 @@
+import 'dart:async';
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:vaya/core/providers/database_provider.dart';
+import 'package:vaya/core/providers/settings_providers.dart';
+import 'package:vaya/data/local/app_database.dart';
+import 'package:vaya/data/remote/supabase_client_provider.dart';
+import 'package:vaya/data/remote/supabase_sync_service.dart';
+import 'package:vaya/data/repositories/auth_repository.dart';
+import 'package:vaya/domain/models/driver_profile.dart';
+import 'package:vaya/domain/models/enums.dart';
+
+enum SyncEnginePhase {
+  unconfigured,
+  localGuest,
+  idle,
+  syncing,
+  synced,
+  offline,
+  error,
+}
+
+class SyncStatusSnapshot {
+  const SyncStatusSnapshot({
+    this.phase = SyncEnginePhase.localGuest,
+    this.pendingCount = 0,
+    this.lastSyncedAt,
+    this.lastError,
+  });
+
+  final SyncEnginePhase phase;
+  final int pendingCount;
+  final DateTime? lastSyncedAt;
+  final String? lastError;
+
+  SyncStatusSnapshot copyWith({
+    SyncEnginePhase? phase,
+    int? pendingCount,
+    DateTime? lastSyncedAt,
+    String? lastError,
+  }) {
+    return SyncStatusSnapshot(
+      phase: phase ?? this.phase,
+      pendingCount: pendingCount ?? this.pendingCount,
+      lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
+      lastError: lastError,
+    );
+  }
+}
+
+class SyncRepository {
+  // Gene - Dec, 6, 2026: use Dart 3.14 private named initializing formals
+  /*
+  SyncRepository({
+    required AppDatabase db,
+    required SharedPreferences prefs,
+    required SupabaseSyncService? remote,
+  })  : this._db = db,
+        this._prefs = prefs,
+        this._remote = remote;
+  */
+  SyncRepository({
+    required this._db,
+    required this._prefs,
+    required this._remote,
+  });
+
+  final AppDatabase _db;
+  final SharedPreferences _prefs;
+  final SupabaseSyncService? _remote;
+
+  static const _kLastSyncedPrefix = 'vaya_last_synced_';
+
+  DateTime? getLastSynced(String userId) {
+    final raw = _prefs.getString('$_kLastSyncedPrefix$userId');
+    return raw == null ? null : DateTime.tryParse(raw)?.toUtc();
+  }
+
+  Future<void> syncAll(String userId) async {
+    final remote = _remote;
+    if (remote == null || userId == DriverProfile.guestId) return;
+
+    // 1. Push pending outbox items in dependency order.
+    final pending = await _db.syncOutboxDao.getPendingOrdered();
+    for (final item in pending) {
+      try {
+        switch (item.entityType) {
+          case 'profile':
+            final profile = await _db.profileDao.getById(item.entityId);
+            if (profile != null && profile.id == userId) {
+              await remote.upsertProfile(profile);
+            }
+            break;
+          case 'vehicle':
+            final vehicle = await _db.vehiclesDao.getById(item.entityId);
+            if (vehicle != null && vehicle.userId == userId) {
+              final url = vehicle.deletedAt == null
+                  ? await remote.uploadVehiclePhoto(vehicle)
+                  : vehicle.photoUrl;
+              await remote.upsertVehicle(vehicle, photoUrl: url);
+              await _db.vehiclesDao.upsertVehicle(
+                vehicle.copyWith(photoUrl: url, syncState: SyncState.synced),
+                queueSync: false,
+              );
+            }
+            break;
+          case 'drive':
+            final drive = await _db.drivesDao.getById(item.entityId);
+            if (drive != null && drive.userId == userId && !drive.isRecording) {
+              final urls = drive.deletedAt == null
+                  ? await remote.uploadDrivePhotos(drive)
+                  : drive.photoUrls;
+              await remote.upsertDrive(drive, photoUrls: urls);
+              await _db.drivesDao.upsertDrive(
+                drive.copyWith(photoUrls: urls, syncState: SyncState.synced),
+                queueSync: false,
+              );
+            }
+            break;
+        }
+        await _db.syncOutboxDao.markDone(item.id);
+      } catch (e) {
+        await _db.syncOutboxDao.recordError(item.id, e.toString());
+        rethrow;
+      }
+    }
+
+    // 2. Pull remote changes updated since last sync using LWW on updatedAt.
+    final since = getLastSynced(userId);
+    final remoteVehicles = await remote.pullVehicles(userId, since: since);
+    for (final rv in remoteVehicles) {
+      final local = await _db.vehiclesDao.getById(rv.id);
+      if (local == null || rv.updatedAt.isAfter(local.updatedAt)) {
+        await _db.vehiclesDao.upsertVehicle(
+          rv.copyWith(photoPath: local?.photoPath),
+          queueSync: false,
+        );
+      }
+    }
+
+    final remoteDrives = await remote.pullDrives(userId, since: since);
+    for (final rd in remoteDrives) {
+      final local = await _db.drivesDao.getById(rd.id);
+      if (local == null || rd.updatedAt.isAfter(local.updatedAt)) {
+        await _db.drivesDao.upsertDrive(
+          rd.copyWith(photoPaths: local?.photoPaths ?? const []),
+          queueSync: false,
+        );
+      }
+    }
+
+    await _prefs.setString(
+      '$_kLastSyncedPrefix$userId',
+      DateTime.now().toUtc().toIso8601String(),
+    );
+  }
+}
+
+final syncRepositoryProvider = Provider<SyncRepository>((ref) {
+  final client = ref.watch(supabaseClientProvider);
+  return SyncRepository(
+    db: ref.watch(appDatabaseProvider),
+    prefs: ref.watch(sharedPreferencesProvider),
+    remote: client == null ? null : SupabaseSyncService(client),
+  );
+});
+
+class SyncStatusNotifier extends Notifier<SyncStatusSnapshot> {
+  StreamSubscription<int>? _outboxSub;
+  StreamSubscription<List<ConnectivityResult>>? _connSub;
+  bool _syncRunning = false;
+
+  @override
+  SyncStatusSnapshot build() {
+    final supabase = ref.watch(supabaseClientProvider);
+    final userId = ref.watch(activeUserIdProvider);
+    final db = ref.watch(appDatabaseProvider);
+    final repo = ref.watch(syncRepositoryProvider);
+
+    _outboxSub?.cancel();
+    _outboxSub = db.syncOutboxDao.watchPendingCount().listen((count) {
+      state = state.copyWith(pendingCount: count);
+    });
+
+    _connSub?.cancel();
+    // Gene - Dec, 6, 2026: skip connectivity channel when Supabase is unconfigured or in guest mode
+    /*
+    _connSub = Connectivity().onConnectivityChanged.listen((results) {
+      final online = results.any((r) => r != ConnectivityResult.none);
+      if (online &&
+          supabase != null &&
+          userId != DriverProfile.guestId &&
+          !_syncRunning) {
+        unawaited(syncNow());
+      } else if (!online &&
+          supabase != null &&
+          userId != DriverProfile.guestId) {
+        state = state.copyWith(phase: SyncEnginePhase.offline);
+      }
+    });
+    */
+    if (supabase != null && userId != DriverProfile.guestId) {
+      _connSub = Connectivity().onConnectivityChanged.listen((results) {
+        final online = results.any((r) => r != ConnectivityResult.none);
+        if (online && !_syncRunning) {
+          unawaited(syncNow());
+        } else if (!online) {
+          state = state.copyWith(phase: SyncEnginePhase.offline);
+        }
+      });
+    } else {
+      _connSub = null;
+    }
+
+    ref.onDispose(() {
+      _outboxSub?.cancel();
+      _connSub?.cancel();
+    });
+
+    if (supabase == null) {
+      return const SyncStatusSnapshot(phase: SyncEnginePhase.unconfigured);
+    }
+    if (userId == DriverProfile.guestId) {
+      return const SyncStatusSnapshot(phase: SyncEnginePhase.localGuest);
+    }
+
+    return SyncStatusSnapshot(
+      phase: SyncEnginePhase.idle,
+      lastSyncedAt: repo.getLastSynced(userId),
+    );
+  }
+
+  Future<void> syncNow() async {
+    final supabase = ref.read(supabaseClientProvider);
+    final userId = ref.read(activeUserIdProvider);
+    if (supabase == null || userId == DriverProfile.guestId || _syncRunning) {
+      return;
+    }
+
+    _syncRunning = true;
+    state = state.copyWith(phase: SyncEnginePhase.syncing, lastError: null);
+
+    try {
+      final repo = ref.read(syncRepositoryProvider);
+      await repo.syncAll(userId);
+      state = state.copyWith(
+        phase: SyncEnginePhase.synced,
+        lastSyncedAt: repo.getLastSynced(userId) ?? DateTime.now().toUtc(),
+      );
+    } catch (e) {
+      state = state.copyWith(
+        phase: SyncEnginePhase.error,
+        lastError: e.toString(),
+      );
+    } finally {
+      _syncRunning = false;
+    }
+  }
+}
+
+final syncStatusProvider =
+    NotifierProvider<SyncStatusNotifier, SyncStatusSnapshot>(
+  SyncStatusNotifier.new,
+);

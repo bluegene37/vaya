@@ -1,0 +1,67 @@
+import 'package:vaya/domain/models/enums.dart';
+
+abstract final class UnitsFormatter {
+  static double speedValue(double speedMps, UnitSystem unit) {
+    final safe = speedMps < 0 ? 0.0 : speedMps;
+    return unit == UnitSystem.metric ? safe * 3.6 : safe * 2.23693629;
+  }
+
+  static String speedUnit(UnitSystem unit) =>
+      unit == UnitSystem.metric ? 'km/h' : 'mph';
+
+  static String formatSpeed(
+    double speedMps,
+    UnitSystem unit, {
+    int decimals = 0,
+    bool includeUnit = true,
+  }) {
+    final val = speedValue(speedMps, unit).toStringAsFixed(decimals);
+    return includeUnit ? '$val ${speedUnit(unit)}' : val;
+  }
+
+  static double distanceValue(double meters, UnitSystem unit) {
+    final safe = meters < 0 ? 0.0 : meters;
+    return unit == UnitSystem.metric ? safe / 1000.0 : safe / 1609.344;
+  }
+
+  static String distanceUnit(UnitSystem unit) =>
+      unit == UnitSystem.metric ? 'km' : 'mi';
+
+  static String formatDistance(
+    double meters,
+    UnitSystem unit, {
+    bool includeUnit = true,
+  }) {
+    final value = distanceValue(meters, unit);
+    final decimals = value >= 100 ? 0 : 1;
+    final formatted = value.toStringAsFixed(decimals);
+    return includeUnit ? '$formatted ${distanceUnit(unit)}' : formatted;
+  }
+
+  static String altitudeUnit(UnitSystem unit) =>
+      unit == UnitSystem.metric ? 'm' : 'ft';
+
+  static String formatAltitude(
+    double meters,
+    UnitSystem unit, {
+    bool includeUnit = true,
+  }) {
+    final val = unit == UnitSystem.metric ? meters : meters * 3.28084;
+    final formatted = val.round().toString();
+    return includeUnit ? '$formatted ${altitudeUnit(unit)}' : formatted;
+  }
+
+  static String formatDuration(int totalSeconds) {
+    final safe = totalSeconds < 0 ? 0 : totalSeconds;
+    final hours = safe ~/ 3600;
+    final minutes = (safe % 3600) ~/ 60;
+    final seconds = safe % 60;
+    if (hours > 0) {
+      return '${hours.toString().padLeft(2, '0')}:'
+          '${minutes.toString().padLeft(2, '0')}:'
+          '${seconds.toString().padLeft(2, '0')}';
+    }
+    return '${minutes.toString().padLeft(2, '0')}:'
+        '${seconds.toString().padLeft(2, '0')}';
+  }
+}

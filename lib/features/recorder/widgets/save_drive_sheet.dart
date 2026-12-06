@@ -1,0 +1,288 @@
+import 'dart:io';
+// Gene - Dec, 6, 2026: use material_ui instead of deprecated flutter/material
+// import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:vaya/core/providers/settings_providers.dart';
+import 'package:vaya/core/utils/units_formatter.dart';
+import 'package:vaya/data/services/media_service.dart';
+import 'package:vaya/domain/models/drive.dart';
+import 'package:vaya/domain/models/enums.dart';
+import 'package:vaya/features/garage/providers/garage_providers.dart';
+import 'package:vaya/features/recorder/providers/recorder_notifier.dart';
+
+class SaveDriveSheet extends ConsumerStatefulWidget {
+  const SaveDriveSheet({super.key});
+
+  @override
+  ConsumerState<SaveDriveSheet> createState() => _SaveDriveSheetState();
+}
+
+class _SaveDriveSheetState extends ConsumerState<SaveDriveSheet> {
+  late final TextEditingController _titleCtrl;
+  final _notesCtrl = TextEditingController();
+  late DriveVisibility _visibility;
+  String? _vehicleId;
+  final List<String> _photoPaths = [];
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final state = ref.read(recorderProvider);
+    _titleCtrl = TextEditingController(text: _suggestTitle(state.driveMode));
+    _visibility = DriveVisibility.private;
+    _vehicleId = state.selectedVehicleId;
+  }
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _notesCtrl.dispose();
+    super.dispose();
+  }
+
+  String _suggestTitle(DriveMode mode) {
+    final hour = DateTime.now().hour;
+    final period = switch (hour) {
+      < 11 => 'Morning',
+      < 16 => 'Afternoon',
+      < 20 => 'Evening',
+      _ => 'Night',
+    };
+    return '$period ${mode.label}';
+  }
+
+  Future<void> _addPhoto() async {
+    final path = await ref.read(mediaServiceProvider).pickAndPersistImage(
+          source: ImageSource.gallery,
+          folder: 'drives',
+        );
+    if (path != null && mounted) {
+      setState(() => _photoPaths.add(path));
+    }
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      final title = _titleCtrl.text.trim().isEmpty
+          ? _suggestTitle(ref.read(recorderProvider).driveMode)
+          : _titleCtrl.text.trim();
+      final saved = await ref.read(recorderProvider.notifier).finishAndSave(
+            title: title,
+            notes: _notesCtrl.text,
+            visibility: _visibility,
+            vehicleId: _vehicleId,
+            photoPaths: _photoPaths,
+          );
+      if (mounted) Navigator.of(context).pop<DriveRecord>(saved);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = ref.watch(recorderProvider);
+    final unit = ref.watch(appSettingsProvider).unitSystem;
+    final garage = ref.watch(garageVehiclesProvider).value ?? const [];
+    final scheme = Theme.of(context).colorScheme;
+
+    return Padding(
+      padding: EdgeInsets.only(
+        left: 16,
+        right: 16,
+        top: 16,
+        bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Text(
+                  'Save Drive',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                const Spacer(),
+                TextButton(
+                  onPressed: _saving
+                      ? null
+                      : () async {
+                          await ref
+                              .read(recorderProvider.notifier)
+                              .discardActive();
+                          if (context.mounted) Navigator.of(context).pop();
+                        },
+                  child: Text(
+                    'Discard',
+                    style: TextStyle(color: scheme.error),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainer,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                children: [
+                  _StatPill(
+                    label: 'Distance',
+                    value: UnitsFormatter.formatDistance(state.distanceM, unit),
+                  ),
+                  _StatPill(
+                    label: 'Time',
+                    value: UnitsFormatter.formatDuration(state.elapsedSec),
+                  ),
+                  _StatPill(
+                    label: 'Top Speed',
+                    value: UnitsFormatter.formatSpeed(state.maxSpeedMps, unit),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _titleCtrl,
+              decoration: const InputDecoration(labelText: 'Drive Title'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _notesCtrl,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Notes (road conditions, highlights)',
+              ),
+            ),
+            if (garage.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              Text('Vehicle', style: Theme.of(context).textTheme.labelLarge),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final item in garage)
+                    ChoiceChip(
+                      avatar: Icon(item.vehicle.type.icon, size: 16),
+                      label: Text(item.vehicle.displayName),
+                      selected: _vehicleId == item.vehicle.id,
+                      onSelected: (_) =>
+                          setState(() => _vehicleId = item.vehicle.id),
+                    ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 14),
+            Text('Visibility', style: Theme.of(context).textTheme.labelLarge),
+            const SizedBox(height: 8),
+            SegmentedButton<DriveVisibility>(
+              segments: const [
+                ButtonSegment(
+                  value: DriveVisibility.private,
+                  label: Text('Private'),
+                ),
+                ButtonSegment(
+                  value: DriveVisibility.unlisted,
+                  label: Text('Unlisted'),
+                ),
+                ButtonSegment(
+                  value: DriveVisibility.public,
+                  label: Text('Public'),
+                ),
+              ],
+              selected: {_visibility},
+              onSelectionChanged: (set) =>
+                  setState(() => _visibility = set.first),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Text('Photos', style: Theme.of(context).textTheme.labelLarge),
+                const Spacer(),
+                TextButton.icon(
+                  onPressed: _addPhoto,
+                  icon: const Icon(Icons.add_photo_alternate_rounded),
+                  label: const Text('Add Photo'),
+                ),
+              ],
+            ),
+            if (_photoPaths.isNotEmpty)
+              SizedBox(
+                height: 72,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: _photoPaths.length,
+                  // Gene - Dec, 6, 2026: single underscore per unnecessary_underscores lint
+                  // separatorBuilder: (_, __) => const SizedBox(width: 8),
+                  separatorBuilder: (_, _) => const SizedBox(width: 8),
+                  itemBuilder: (_, idx) => ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Image.file(
+                      File(_photoPaths[idx]),
+                      width: 72,
+                      height: 72,
+                      fit: BoxFit.cover,
+                    ),
+                  ),
+                ),
+              ),
+            const SizedBox(height: 18),
+            FilledButton.icon(
+              onPressed: _saving ? null : _save,
+              icon: _saving
+                  ? const SizedBox(
+                      height: 18,
+                      width: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.check_rounded),
+              label: const Text('Save Drive & View Telemetry'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _StatPill extends StatelessWidget {
+  const _StatPill({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Column(
+      children: [
+        Text(
+          label,
+          style: Theme.of(context)
+              .textTheme
+              .labelSmall
+              ?.copyWith(color: scheme.onSurfaceVariant),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          value,
+          style: Theme.of(context)
+              .textTheme
+              .titleSmall
+              ?.copyWith(fontWeight: FontWeight.w700),
+        ),
+      ],
+    );
+  }
+}
