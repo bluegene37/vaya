@@ -18,6 +18,8 @@ import 'package:vaya/core/utils/units_formatter.dart';
 import 'package:vaya/core/widgets/kpi_card.dart';
 // Gene - Dec, 6, 2026: import NeuSurface for sunken map bezel and neumorphic buttons
 import 'package:vaya/core/widgets/neu_surface.dart';
+// Gene - Dec, 6, 2026: import VayaMapTileLayer for pure OpenStreetMap replay tiles
+import 'package:vaya/core/widgets/vaya_map_tile_layer.dart';
 import 'package:vaya/core/widgets/status_badge.dart';
 import 'package:vaya/data/repositories/drive_repository.dart';
 import 'package:vaya/domain/models/drive.dart';
@@ -238,91 +240,107 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
                   borderRadius: BorderRadius.circular(15),
                   child: SizedBox(
                     height: 244,
-                  child: FlutterMap(
-                    options: MapOptions(
-                      initialCenter: points.isNotEmpty
-                          ? points.first
-                          : const LatLng(34.2368, -118.1765),
-                      initialZoom: 13.5,
-                      initialCameraFit: hasBounds
-                          ? CameraFit.bounds(
-                              bounds: LatLngBounds.fromPoints(points),
-                              padding: const EdgeInsets.all(36),
-                              maxZoom: 16.0,
-                            )
-                          : null,
-                    ),
-                    children: [
-                      TileLayer(
-                        urlTemplate: settings.mapTileStyle.urlTemplate,
-                        subdomains: settings.mapTileStyle.subdomains,
-                        userAgentPackageName: 'com.vaya.vaya',
-                        tileProvider: tileProvider,
-                      ),
-                      if (polylines.isNotEmpty)
-                        PolylineLayer(polylines: polylines),
-                      if (samples.isNotEmpty)
-                        MarkerLayer(
-                          markers: [
-                            Marker(
-                              point: LatLng(samples.first.lat, samples.first.lng),
-                              width: 18,
-                              height: 18,
-                              child: _MapPin(color: VayaColors.success),
+                    child: Stack(
+                      children: [
+                        FlutterMap(
+                          options: MapOptions(
+                            initialCenter: points.isNotEmpty
+                                ? points.first
+                                : const LatLng(34.2368, -118.1765),
+                            initialZoom: 13.5,
+                            initialCameraFit: hasBounds
+                                ? CameraFit.bounds(
+                                    bounds: LatLngBounds.fromPoints(points),
+                                    padding: const EdgeInsets.all(36),
+                                    maxZoom: 16.0,
+                                  )
+                                : null,
+                          ),
+                          children: [
+                            // Gene - Dec, 6, 2026: use pure OpenStreetMap tile layer
+                            /*
+                            TileLayer(
+                              urlTemplate: settings.mapTileStyle.urlTemplate,
+                              subdomains: settings.mapTileStyle.subdomains,
+                              userAgentPackageName: 'com.vaya.vaya',
+                              tileProvider: tileProvider,
                             ),
-                            Marker(
-                              point: LatLng(samples.last.lat, samples.last.lng),
-                              width: 18,
-                              height: 18,
-                              // Gene - Dec, 6, 2026: switch end marker from orange to electricEmerald
-                              // child: _MapPin(color: VayaColors.racingOrange),
-                              child: _MapPin(color: VayaColors.electricEmerald),
+                            */
+                            VayaMapTileLayer(
+                              style: settings.mapTileStyle,
+                              tileProvider: tileProvider,
                             ),
-                            if (peakSample != null)
-                              Marker(
-                                point: LatLng(peakSample.lat, peakSample.lng),
-                                width: 26,
-                                height: 26,
-                                child: Container(
-                                  decoration: BoxDecoration(
-                                    color: VayaColors.speedPeak,
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: Colors.white,
-                                      width: 2,
+                            if (polylines.isNotEmpty)
+                              PolylineLayer(polylines: polylines),
+                            if (samples.isNotEmpty)
+                              MarkerLayer(
+                                markers: [
+                                  Marker(
+                                    point: LatLng(samples.first.lat, samples.first.lng),
+                                    width: 18,
+                                    height: 18,
+                                    child: _MapPin(color: VayaColors.success),
+                                  ),
+                                  Marker(
+                                    point: LatLng(samples.last.lat, samples.last.lng),
+                                    width: 18,
+                                    height: 18,
+                                    // Gene - Dec, 6, 2026: switch end marker from orange to electricEmerald
+                                    // child: _MapPin(color: VayaColors.racingOrange),
+                                    child: _MapPin(color: VayaColors.electricEmerald),
+                                  ),
+                                  if (peakSample != null)
+                                    Marker(
+                                      point: LatLng(peakSample.lat, peakSample.lng),
+                                      width: 26,
+                                      height: 26,
+                                      child: Container(
+                                        decoration: BoxDecoration(
+                                          color: VayaColors.speedPeak,
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color: Colors.white,
+                                            width: 2,
+                                          ),
+                                        ),
+                                        child: const Icon(
+                                          Icons.bolt_rounded,
+                                          size: 14,
+                                          color: Colors.white,
+                                        ),
+                                      ),
                                     ),
-                                  ),
-                                  child: const Icon(
-                                    Icons.bolt_rounded,
-                                    size: 14,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ),
-                            if (scrubSample != null)
-                              Marker(
-                                point:
-                                    LatLng(scrubSample.lat, scrubSample.lng),
-                                width: 22,
-                                height: 22,
-                                child: Container(
-                                  decoration: BoxDecoration(
-                                    // Gene - Dec, 6, 2026: replace telemetryCyan with electricCobalt
-                                    // color: VayaColors.telemetryCyan,
-                                    color: VayaColors.electricCobalt,
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: Colors.white,
-                                      width: 3,
+                                  if (scrubSample != null)
+                                    Marker(
+                                      point:
+                                          LatLng(scrubSample.lat, scrubSample.lng),
+                                      width: 22,
+                                      height: 22,
+                                      child: Container(
+                                        decoration: BoxDecoration(
+                                          // Gene - Dec, 6, 2026: replace telemetryCyan with electricCobalt
+                                          // color: VayaColors.telemetryCyan,
+                                          color: VayaColors.electricCobalt,
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color: Colors.white,
+                                            width: 3,
+                                          ),
+                                        ),
+                                      ),
                                     ),
-                                  ),
-                                ),
+                                ],
                               ),
                           ],
                         ),
-                    ],
+                        Positioned(
+                          right: 8,
+                          bottom: 8,
+                          child: VayaMapAttribution(style: settings.mapTileStyle),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
               ),
               ),
               const SizedBox(height: 14),

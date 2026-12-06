@@ -19,7 +19,9 @@ class AppSettings {
   const AppSettings({
     this.unitSystem = UnitSystem.metric,
     this.themeMode = ThemeMode.dark,
-    this.mapTileStyle = MapTileStyle.darkMatter,
+    // Gene - Dec, 6, 2026: default to OpenStreetMap Dark tiles
+    // this.mapTileStyle = MapTileStyle.darkMatter,
+    this.mapTileStyle = MapTileStyle.osmDark,
     this.autoPause = true,
     this.gpsProfile = GpsSamplingProfile.balanced,
     this.hasAcceptedSafetyPrompt = false,

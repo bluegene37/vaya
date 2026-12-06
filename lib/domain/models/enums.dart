@@ -91,6 +91,8 @@ enum UnitSystem {
   }
 }
 
+// Gene - Dec, 6, 2026: use free OpenStreetMap and OpenTopoMap tiles only (removed CARTO)
+/*
 enum MapTileStyle {
   darkMatter(
     'dark_matter',
@@ -121,6 +123,60 @@ enum MapTileStyle {
     return MapTileStyle.values.firstWhere(
       (e) => e.key == value,
       orElse: () => MapTileStyle.darkMatter,
+    );
+  }
+}
+*/
+enum MapTileStyle {
+  osmDark(
+    'osm_dark',
+    'OpenStreetMap Dark',
+    'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    [],
+    19,
+    true,
+    '© OpenStreetMap contributors',
+  ),
+  osmStandard(
+    'osm_standard',
+    'OpenStreetMap Standard',
+    'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    [],
+    19,
+    false,
+    '© OpenStreetMap contributors',
+  ),
+  openTopo(
+    'open_topo',
+    'OpenTopoMap (Terrain)',
+    'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
+    ['a', 'b', 'c'],
+    17,
+    false,
+    '© OpenStreetMap, SRTM | OpenTopoMap',
+  );
+
+  const MapTileStyle(
+    this.key,
+    this.label,
+    this.urlTemplate,
+    this.subdomains,
+    this.maxNativeZoom,
+    this.applyDarkSlateFilter,
+    this.attribution,
+  );
+  final String key;
+  final String label;
+  final String urlTemplate;
+  final List<String> subdomains;
+  final int maxNativeZoom;
+  final bool applyDarkSlateFilter;
+  final String attribution;
+
+  static MapTileStyle fromKey(String? value) {
+    return MapTileStyle.values.firstWhere(
+      (e) => e.key == value,
+      orElse: () => MapTileStyle.osmDark,
     );
   }
 }

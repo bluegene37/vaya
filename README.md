@@ -45,7 +45,8 @@
 | State Management | `flutter_riverpod` (Riverpod 3 `Notifier` / `StreamProvider`) |
 | Local Database | `drift` + `drift_flutter` (SQLite) |
 | Cloud Backend | `supabase_flutter` (Auth, Postgres + RLS, Storage) |
-| Maps & GPS | `flutter_map` (CARTO Dark Matter / Voyager / OSM), `geolocator`, `latlong2` |
+<!-- Gene - Dec, 6, 2026: document pure OpenStreetMap and OpenTopoMap free mapping -->
+| Maps & GPS | `flutter_map` (OpenStreetMap Dark, OpenStreetMap Standard, OpenTopoMap), `geolocator`, `latlong2` |
 | Charts & Media | `fl_chart`, `share_plus`, `image_picker`, `wakelock_plus` |
 | Routing | `go_router` (`StatefulShellRoute.indexedStack`) |
 

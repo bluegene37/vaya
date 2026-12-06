@@ -12,6 +12,8 @@ import 'package:vaya/core/utils/units_formatter.dart';
 import 'package:vaya/core/widgets/status_badge.dart';
 // Gene - Dec, 6, 2026: import NeuSurface and NeuButton for sculpted recorder cockpit
 import 'package:vaya/core/widgets/neu_surface.dart';
+// Gene - Dec, 6, 2026: import VayaMapTileLayer for pure OpenStreetMap tiles
+import 'package:vaya/core/widgets/vaya_map_tile_layer.dart';
 import 'package:vaya/domain/models/drive.dart';
 import 'package:vaya/domain/models/enums.dart';
 import 'package:vaya/domain/models/vehicle.dart';
@@ -221,10 +223,17 @@ class _LiveRecorderScreenState extends ConsumerState<LiveRecorderScreen> {
               },
             ),
             children: [
+              // Gene - Dec, 6, 2026: use pure OpenStreetMap tile layer with optional dark filter
+              /*
               TileLayer(
                 urlTemplate: settings.mapTileStyle.urlTemplate,
                 subdomains: settings.mapTileStyle.subdomains,
                 userAgentPackageName: 'com.vaya.vaya',
+                tileProvider: tileProvider,
+              ),
+              */
+              VayaMapTileLayer(
+                style: settings.mapTileStyle,
                 tileProvider: tileProvider,
               ),
               if (polylines.isNotEmpty) PolylineLayer(polylines: polylines),
@@ -348,6 +357,11 @@ class _LiveRecorderScreenState extends ConsumerState<LiveRecorderScreen> {
                 ],
               ),
             ),
+          ),
+          Positioned(
+            left: 12,
+            bottom: 248,
+            child: VayaMapAttribution(style: settings.mapTileStyle),
           ),
           Positioned(
             right: 12,
