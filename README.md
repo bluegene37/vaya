@@ -1,6 +1,14 @@
+<p align="center">
+  <img src="assets/branding/vaya_logo.png" alt="Vaya Logo" width="110" />
+</p>
+
 # Vaya
 
 **Vaya** is an offline-first route, speed, and telemetry tracker built for car drivers and motorcycle riders. Manage your vehicles in **My Garage**, record live drives with a digital cockpit HUD, inspect speed-colored routes and scrubbable telemetry charts, and export high-DPI **Brag Cards** to share your runs.
+
+**Target Platforms:**
+- **iOS & Android**: Driver app (Offline-First Garage, Live GPS Telemetry HUD, Route Replay, Brag Card Studio, Supabase Cloud Sync).
+- **Web (`kIsWeb`)**: Dedicated **Vaya Admin Console** for reviewing drivers, garage fleets, and recorded route telemetry via Supabase.
 
 ---
 
@@ -54,7 +62,7 @@ lib/
 │   ├── router/          # GoRouter shell and detail/studio routes
 │   ├── theme/           # Dark & Light Material 3 motorsport themes
 │   ├── utils/           # GeoMath, GpsNoiseFilter, Polyline, GPX, UnitsFormatter, SpeedColorRamp
-│   └── widgets/         # KpiCard, StatusBadge, RouteThumbnailPainter
+│   └── widgets/         # KpiCard, StatusBadge, RouteThumbnailPainter, VayaLogoMark
 ├── data/
 │   ├── local/           # Drift tables, DAOs, AppDatabase, mappers
 │   ├── remote/          # Nullable SupabaseClient provider & sync service
@@ -62,6 +70,8 @@ lib/
 │   └── services/        # LocationTrackerService (GPS + Demo Simulator), MediaService
 ├── domain/models/       # Vehicle, DriveRecord, TelemetrySample, DriverProfile, PersonalRecords
 └── features/
+    ├── admin/           # Web-only Vaya Admin Console (Overview, Drivers, Fleet, Drives)
+    ├── app_shell/       # Platform conditional root (iOS/Android mobile vs Web Admin)
     ├── drives/          # Drives feed, DriveDetailScreen, TelemetryChart, SpeedZonesBar
     ├── garage/          # GarageScreen, VehicleFormScreen, VehicleDetailScreen
     ├── profile/         # ProfileScreen, AuthSheet, SettingsScreen
@@ -79,7 +89,7 @@ test/                    # Unit, Drift DB, recorder lifecycle, and widget smoke 
 
 ### Prerequisites
 - Flutter `3.50.1` or newer (`dart 3.14+`)
-- Xcode (for iOS / macOS) and/or Android Studio / Android SDK
+- Xcode (for iOS), Android Studio / Android SDK (for Android), and Chrome (for Web Admin)
 
 ### 1. Install Dependencies & Generate Drift Code
 
@@ -106,6 +116,14 @@ flutter run \
   --dart-define=SUPABASE_URL=https://your-project-ref.supabase.co \
   --dart-define=SUPABASE_ANON_KEY=your-public-anon-key
 ```
+
+### 4. Run the Web Admin Console
+
+```bash
+flutter run -d chrome --dart-define-from-file=.env.local
+```
+
+*(Store `SUPABASE_URL` and `SUPABASE_ANON_KEY` in a gitignored `.env.local` file for local runs.)*
 
 ### iOS Signing Note
 When running on a physical iOS device, open `ios/Runner.xcworkspace` in Xcode and select your personal Apple Development Team locally under **Runner → Signing & Capabilities** (do not commit personal Team IDs to source control).

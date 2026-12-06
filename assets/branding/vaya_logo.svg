@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <radialGradient id="carbonBg" cx="50%" cy="44%" r="65%">
+      <stop offset="0%" stop-color="#1A222D"/>
+      <stop offset="100%" stop-color="#090B0E"/>
+    </radialGradient>
+    <linearGradient id="vGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FF6D36"/>
+      <stop offset="100%" stop-color="#FF4512"/>
+    </linearGradient>
+    <linearGradient id="cyanArc" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#00D4FF"/>
+      <stop offset="100%" stop-color="#38E8FF"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1024" height="1024" fill="url(#carbonBg)"/>
+
+  <!-- Subtle tachometer outer track -->
+  <path d="M 244 748 A 376 376 0 1 1 780 748" fill="none" stroke="#222C3A" stroke-width="26" stroke-linecap="round"/>
+
+  <!-- Telemetry cyan speed sweep -->
+  <path d="M 244 748 A 376 376 0 0 1 262 246" fill="none" stroke="url(#cyanArc)" stroke-width="32" stroke-linecap="round"/>
+
+  <!-- Centered geometric V apex with breathing room inside ring -->
+  <polygon points="304,332 414,332 512,590 610,332 720,332 552,742 472,742" fill="url(#vGradient)"/>
+
+  <!-- Sharp cyan needle accent in V throat -->
+  <polygon points="486,332 538,332 512,404" fill="#00D4FF"/>
+</svg>

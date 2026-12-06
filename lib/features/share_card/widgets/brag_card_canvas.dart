@@ -6,6 +6,8 @@ import 'package:intl/intl.dart';
 import 'package:vaya/core/theme/vaya_theme.dart';
 import 'package:vaya/core/utils/units_formatter.dart';
 import 'package:vaya/core/widgets/route_thumbnail_painter.dart';
+// Gene - Dec, 6, 2026: import Vaya logo mark for brag cards
+import 'package:vaya/core/widgets/vaya_logo_mark.dart';
 import 'package:vaya/domain/models/drive.dart';
 import 'package:vaya/domain/models/enums.dart';
 import 'package:vaya/domain/models/vehicle.dart';
@@ -111,6 +113,9 @@ class BragCardCanvas extends StatelessWidget {
             children: [
               Row(
                 children: [
+                  // Gene - Dec, 6, 2026: add Vaya logo emblem alongside VAYA header badge
+                  const VayaLogoMark(size: 24, borderRadius: 6),
+                  const SizedBox(width: 6),
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,

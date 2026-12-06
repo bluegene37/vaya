@@ -9,6 +9,8 @@ import 'package:vaya/core/theme/vaya_theme.dart';
 import 'package:vaya/core/utils/units_formatter.dart';
 import 'package:vaya/core/widgets/route_thumbnail_painter.dart';
 import 'package:vaya/core/widgets/status_badge.dart';
+// Gene - Dec, 6, 2026: import Vaya logo mark for app bar branding
+import 'package:vaya/core/widgets/vaya_logo_mark.dart';
 import 'package:vaya/data/repositories/drive_repository.dart';
 import 'package:vaya/data/repositories/sync_repository.dart';
 import 'package:vaya/domain/models/drive.dart';
@@ -57,10 +59,20 @@ class _DrivesScreenState extends ConsumerState<DrivesScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        // Gene - Dec, 6, 2026: render custom Vaya logo mark in Drives app bar
+        /*
         title: const Row(
           children: [
             Icon(Icons.speed_rounded, color: VayaColors.racingOrange),
             SizedBox(width: 8),
+            Text('VAYA'),
+          ],
+        ),
+        */
+        title: const Row(
+          children: [
+            VayaLogoMark(size: 28, borderRadius: 7),
+            SizedBox(width: 10),
             Text('VAYA'),
           ],
         ),

@@ -7,8 +7,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Gene - Dec, 6, 2026: capitalize Android launcher label from vaya to Vaya -->
     <application
-        android:label="vaya"
+        android:label="Vaya"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

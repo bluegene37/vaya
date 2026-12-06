@@ -79,3 +79,7 @@ task.md
 *.keystore
 *.jks
 config.ini
+
+# Gene - Dec, 6, 2026: Ignore Supabase CLI local link state
+supabase/.temp/
+supabase/.branches/
