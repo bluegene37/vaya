@@ -274,6 +274,14 @@ class _AdminUnconfiguredView extends StatelessWidget {
                       style: TextStyle(fontFamily: 'monospace', fontSize: 12),
                     ),
                   ),
+                  // Gene - Dec, 8, 2026: mention Vercel env vars in the setup card
+                  const SizedBox(height: 12),
+                  Text(
+                    'For Vercel deployments, set SUPABASE_URL and SUPABASE_ANON_KEY in Project Settings > Environment Variables.',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                  ),
                 ],
               ),
             ),

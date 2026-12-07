@@ -126,6 +126,23 @@ flutter run -d chrome --dart-define-from-file=.env.local
 
 *(Store `SUPABASE_URL` and `SUPABASE_ANON_KEY` in a gitignored `.env.local` file for local runs.)*
 
+<!-- Gene - Dec, 8, 2026: document Vercel deployment for the web admin console -->
+### 5. Deploy Web Admin Console to Vercel
+
+[`vercel.json`](vercel.json) and the scripts under `scripts/` configure Vercel automatically (`Framework Preset: Other`, pinned Flutter `3.50.1`, output directory `build/web`, SPA rewrites, and `noindex`/security headers).
+
+1. Import this repository in Vercel (or deploy from the root with `vercel --prod`).
+2. Add these keys under **Project Settings -> Environment Variables**:
+   - `SUPABASE_URL` *(required)*
+   - `SUPABASE_ANON_KEY` *(required; use the public anon/publishable key only, never `service_role`)*
+   - `FLUTTER_VERSION` *(optional; defaults to `3.50.1`)*
+3. In your Supabase dashboard under **Authentication -> URL Configuration**, add your deployed Vercel domain to **Site URL** / **Redirect URLs** if you use email confirmation links or OAuth.
+4. To test the Vercel build flow locally before pushing:
+
+```bash
+bash scripts/vercel_install.sh && bash scripts/vercel_build.sh
+```
+
 ### iOS Signing Note
 When running on a physical iOS device, open `ios/Runner.xcworkspace` in Xcode and select your personal Apple Development Team locally under **Runner → Signing & Capabilities** (do not commit personal Team IDs to source control).
 

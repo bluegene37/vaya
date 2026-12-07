@@ -30,5 +30,7 @@ void main() {
     expect(find.byType(VayaLogoMark), findsOneWidget);
     expect(find.text('Vaya Admin Console'), findsOneWidget);
     expect(find.text('Supabase Not Configured'), findsOneWidget);
+    // Gene - Dec, 8, 2026: check Vercel env var hint renders on unconfigured card
+    expect(find.textContaining('SUPABASE_URL'), findsOneWidget);
   });
 }

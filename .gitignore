@@ -70,6 +70,8 @@ implementation_plan.md
 walkthrough.md
 task.md
 .env*
+# Gene - Dec, 8, 2026: keep placeholder .env.example tracked while ignoring real env files
+!.env.example
 *.pfx
 *.p12
 *.pem
@@ -83,3 +85,7 @@ config.ini
 # Gene - Dec, 6, 2026: Ignore Supabase CLI local link state
 supabase/.temp/
 supabase/.branches/
+
+# Gene - Dec, 8, 2026: ignore Vercel CLI link state and local Vercel Flutter SDK clone
+.vercel/
+.vercel-flutter/
