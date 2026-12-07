@@ -3,6 +3,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:vaya/core/providers/settings_providers.dart';
+// Gene - Dec, 8, 2026: import VayaLogoMark for About Vaya tile and dialog
+import 'package:vaya/core/widgets/vaya_logo_mark.dart';
 import 'package:vaya/domain/models/enums.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -111,6 +113,25 @@ class SettingsScreen extends ConsumerWidget {
                     value: profile,
                     title: Text(profile.label),
                   ),
+              ],
+            ),
+          ),
+          // Gene - Dec, 8, 2026: add About Vaya branding tile and dialog
+          const Divider(height: 28),
+          ListTile(
+            leading: const VayaLogoMark(size: 36, borderRadius: 9),
+            title: const Text('Vaya'),
+            subtitle: const Text('Driving & riding telemetry · v1.0.0'),
+            trailing: const Icon(Icons.info_outline_rounded),
+            onTap: () => showAboutDialog(
+              context: context,
+              applicationName: 'Vaya',
+              applicationVersion: '1.0.0',
+              applicationIcon: const VayaLogoMark(size: 48, borderRadius: 12),
+              children: const [
+                Text(
+                  'Offline-first driving and riding telemetry, personal garage, and brag card studio.',
+                ),
               ],
             ),
           ),

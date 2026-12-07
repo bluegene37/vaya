@@ -149,11 +149,15 @@ class _DrivesScreenState extends ConsumerState<DrivesScreen> {
                     padding: const EdgeInsets.all(24),
                     child: Column(
                       children: [
+                        // Gene - Dec, 8, 2026: show Vaya logo mark on empty drives card
+                        /*
                         Icon(
                           Icons.route_rounded,
                           size: 48,
                           color: scheme.primary,
                         ),
+                        */
+                        const VayaLogoMark(size: 56, borderRadius: 15),
                         const SizedBox(height: 12),
                         Text(
                           'No drives logged yet',

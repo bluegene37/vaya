@@ -1,35 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
-  <defs>
-    <linearGradient id="slateBase" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#252C38"/>
-      <stop offset="100%" stop-color="#141820"/>
-    </linearGradient>
-    <linearGradient id="dialRim" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#333D4E"/>
-      <stop offset="100%" stop-color="#11151C"/>
-    </linearGradient>
-    <linearGradient id="roadGrad" x1="20%" y1="90%" x2="85%" y2="10%">
-      <stop offset="0%" stop-color="#10D9A3"/>
-      <stop offset="100%" stop-color="#5B8CFF"/>
-    </linearGradient>
-  </defs>
-
-  <!-- Machined Slate backdrop -->
   <rect width="1024" height="1024" fill="#1D222B"/>
-
-  <!-- Soft outer neumorphic medallion disc -->
-  <circle cx="512" cy="512" r="392" fill="url(#slateBase)" stroke="url(#dialRim)" stroke-width="14"/>
-  <!-- Recessed inner telemetry well -->
-  <circle cx="512" cy="512" r="312" fill="#161A22" stroke="#28303E" stroke-width="5"/>
-
-  <!-- Winding mountain road S-curve ribbon (Emerald to Cobalt) -->
-  <path d="M 348 696 C 378 560, 650 540, 620 424 C 594 330, 508 304, 558 254"
-        fill="none" stroke="url(#roadGrad)" stroke-width="72" stroke-linecap="round"/>
-
-  <!-- Crisp inner center-line highlight -->
-  <path d="M 348 696 C 378 560, 650 540, 620 424 C 594 330, 508 304, 558 254"
-        fill="none" stroke="#E9FFF9" stroke-opacity="0.52" stroke-width="12" stroke-linecap="round" stroke-dasharray="28 34"/>
-
-  <!-- Telemetry marker dot on upper dial -->
-  <circle cx="770" cy="288" r="24" fill="#10D9A3"/>
+  <line x1="512" y1="746" x2="760" y2="294" stroke="#5B8CFF" stroke-width="144" stroke-linecap="round"/>
+  <line x1="264" y1="294" x2="512" y2="746" stroke="#10D9A3" stroke-width="144" stroke-linecap="round"/>
 </svg>

@@ -2,6 +2,8 @@
 // import 'package:flutter/material.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+// Gene - Dec, 8, 2026: import VayaLogoMark for auth sheet header
+import 'package:vaya/core/widgets/vaya_logo_mark.dart';
 import 'package:vaya/data/repositories/auth_repository.dart';
 import 'package:vaya/data/repositories/sync_repository.dart';
 
@@ -80,9 +82,26 @@ class _AuthSheetState extends ConsumerState<AuthSheet> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              // Gene - Dec, 8, 2026: add Vaya logo badge next to auth sheet heading
+              /*
               Text(
                 _isSignUp ? 'Create Driver Account' : 'Sign In to Vaya Cloud',
                 style: Theme.of(context).textTheme.titleLarge,
+              ),
+              */
+              Row(
+                children: [
+                  const VayaLogoMark(size: 36, borderRadius: 9),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      _isSignUp
+                          ? 'Create Driver Account'
+                          : 'Sign In to Vaya Cloud',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 12),
               if (_error != null) ...[
