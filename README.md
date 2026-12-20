@@ -46,7 +46,9 @@
 | Local Database | `drift` + `drift_flutter` (SQLite) |
 | Cloud Backend | `supabase_flutter` (Auth, Postgres + RLS, Storage) |
 <!-- Gene - Dec, 6, 2026: document pure OpenStreetMap and OpenTopoMap free mapping -->
-| Maps & GPS | `flutter_map` (OpenStreetMap Dark, OpenStreetMap Standard, OpenTopoMap), `geolocator`, `latlong2` |
+<!-- Gene - Dec, 20, 2026: switch GPS entry from geolocator to tracelet -->
+<!-- | Maps & GPS | `flutter_map` (OpenStreetMap Dark, OpenStreetMap Standard, OpenTopoMap), `geolocator`, `latlong2` | -->
+| Maps & GPS | `flutter_map` (OpenStreetMap Dark, OpenStreetMap Standard, OpenTopoMap), `tracelet`, `latlong2` |
 | Charts & Media | `fl_chart`, `share_plus`, `image_picker`, `wakelock_plus` |
 | Routing | `go_router` (`StatefulShellRoute.indexedStack`) |
 

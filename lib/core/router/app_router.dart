@@ -12,6 +12,7 @@ import 'package:vaya/features/garage/views/vehicle_detail_screen.dart';
 import 'package:vaya/features/garage/views/vehicle_form_screen.dart';
 import 'package:vaya/features/profile/views/profile_screen.dart';
 import 'package:vaya/features/profile/views/settings_screen.dart';
+import 'package:vaya/features/recorder/providers/recorder_notifier.dart';
 import 'package:vaya/features/recorder/views/live_recorder_screen.dart';
 import 'package:vaya/features/share_card/views/brag_card_studio_screen.dart';
 
@@ -103,14 +104,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   );
 });
 
-class _VayaShellScaffold extends StatelessWidget {
+// Gene - Dec, 20, 2026: watch recorder state to show a live dot on the Record tab
+// class _VayaShellScaffold extends StatelessWidget {
+class _VayaShellScaffold extends ConsumerWidget {
   const _VayaShellScaffold({required this.navigationShell});
 
   final StatefulNavigationShell navigationShell;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
+    final isRecordingActive = ref.watch(
+      recorderProvider.select((s) => s.isActive),
+    );
     final items = const [
       (icon: Icons.route_outlined, activeIcon: Icons.route_rounded, label: 'Drives'),
       (
@@ -179,6 +185,7 @@ class _VayaShellScaffold extends StatelessWidget {
                           : items[i].icon,
                       label: items[i].label,
                       selected: i == navigationShell.currentIndex,
+                      showLiveDot: i == 1 && isRecordingActive,
                       activeColor: scheme.primary,
                       inactiveColor: scheme.onSurfaceVariant,
                       onTap: () {
@@ -203,6 +210,7 @@ class _NeuDockTab extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.selected,
+    this.showLiveDot = false,
     required this.activeColor,
     required this.inactiveColor,
     required this.onTap,
@@ -211,6 +219,7 @@ class _NeuDockTab extends StatelessWidget {
   final IconData icon;
   final String label;
   final bool selected;
+  final bool showLiveDot;
   final Color activeColor;
   final Color inactiveColor;
   final VoidCallback onTap;
@@ -229,7 +238,32 @@ class _NeuDockTab extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 22, color: color),
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Icon(icon, size: 22, color: color),
+                if (showLiveDot)
+                  Positioned(
+                    top: -2,
+                    right: -4,
+                    child: Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFF3B7F),
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(0xFFFF3B7F)
+                                .withValues(alpha: 0.65),
+                            blurRadius: 6,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
             const SizedBox(height: 3),
             Text(
               label,

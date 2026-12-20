@@ -31,6 +31,8 @@ class _BragCardStudioScreenState extends ConsumerState<BragCardStudioScreen> {
   bool _showVehicle = true;
   bool _showRoute = true;
   bool _showDate = true;
+  // Gene - Dec, 20, 2026: toggle for showing elevation climb on brag card
+  bool _showElevation = false;
   bool _sharing = false;
 
   Future<void> _pickPhoto() async {
@@ -124,6 +126,7 @@ class _BragCardStudioScreenState extends ConsumerState<BragCardStudioScreen> {
                         showVehicle: _showVehicle,
                         showRoute: _showRoute,
                         showDate: _showDate,
+                        showElevation: _showElevation,
                       ),
                     ),
                   ),
@@ -196,6 +199,12 @@ class _BragCardStudioScreenState extends ConsumerState<BragCardStudioScreen> {
                 title: const Text('Show Date'),
                 value: _showDate,
                 onChanged: (v) => setState(() => _showDate = v),
+              ),
+              SwitchListTile(
+                dense: true,
+                title: const Text('Show Elevation Gain'),
+                value: _showElevation,
+                onChanged: (v) => setState(() => _showElevation = v),
               ),
               const SizedBox(height: 16),
               FilledButton.icon(

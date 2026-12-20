@@ -37,6 +37,15 @@ class RecorderState {
     this.liveSamples = const [],
     this.recoverableDrive,
     this.errorMessage,
+    // Gene - Dec, 20, 2026: add initial fix, heading, alerts, error kind, and driving events
+    this.initialLat,
+    this.initialLng,
+    this.currentHeadingDeg = 0,
+    this.isAutoPaused = false,
+    this.isSpeedAlertActive = false,
+    this.errorKind,
+    this.drivingEvents = const [],
+    this.latestDrivingEvent,
   });
 
   final RecorderStatus status;
@@ -59,6 +68,14 @@ class RecorderState {
   final List<TelemetrySample> liveSamples;
   final DriveRecord? recoverableDrive;
   final String? errorMessage;
+  final double? initialLat;
+  final double? initialLng;
+  final double currentHeadingDeg;
+  final bool isAutoPaused;
+  final bool isSpeedAlertActive;
+  final LocationErrorKind? errorKind;
+  final List<DrivingTelemetryEvent> drivingEvents;
+  final DrivingTelemetryEvent? latestDrivingEvent;
 
   bool get isActive => status != RecorderStatus.idle;
 
@@ -89,6 +106,15 @@ class RecorderState {
     bool clearRecoverableDrive = false,
     String? errorMessage,
     bool clearError = false,
+    double? initialLat,
+    double? initialLng,
+    double? currentHeadingDeg,
+    bool? isAutoPaused,
+    bool? isSpeedAlertActive,
+    LocationErrorKind? errorKind,
+    List<DrivingTelemetryEvent>? drivingEvents,
+    DrivingTelemetryEvent? latestDrivingEvent,
+    bool clearLatestEvent = false,
   }) {
     return RecorderState(
       status: status ?? this.status,
@@ -117,6 +143,16 @@ class RecorderState {
           ? null
           : (recoverableDrive ?? this.recoverableDrive),
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
+      initialLat: initialLat ?? this.initialLat,
+      initialLng: initialLng ?? this.initialLng,
+      currentHeadingDeg: currentHeadingDeg ?? this.currentHeadingDeg,
+      isAutoPaused: isAutoPaused ?? this.isAutoPaused,
+      isSpeedAlertActive: isSpeedAlertActive ?? this.isSpeedAlertActive,
+      errorKind: clearError ? null : (errorKind ?? this.errorKind),
+      drivingEvents: drivingEvents ?? this.drivingEvents,
+      latestDrivingEvent: clearLatestEvent
+          ? null
+          : (latestDrivingEvent ?? this.latestDrivingEvent),
     );
   }
 }
@@ -124,9 +160,15 @@ class RecorderState {
 typedef LocationTrackerFactory = LocationTrackerService Function(bool simulated);
 
 final locationTrackerFactoryProvider = Provider<LocationTrackerFactory>((ref) {
+  // Gene - Dec, 20, 2026: use TraceletTrackerService instead of GeolocatorTrackerService
+  /*
   return (simulated) => simulated
       ? SimulatedDriveTrackerService()
       : GeolocatorTrackerService();
+  */
+  return (simulated) => simulated
+      ? SimulatedDriveTrackerService()
+      : TraceletTrackerService();
 });
 
 class RecorderNotifier extends Notifier<RecorderState> {
@@ -134,6 +176,8 @@ class RecorderNotifier extends Notifier<RecorderState> {
   final List<RoutePointData> _pendingFlush = [];
 
   StreamSubscription<RoutePointData>? _locationSub;
+  StreamSubscription<DrivingTelemetryEvent>? _drivingSub;
+  LocationTrackerService? _activeTracker;
   Timer? _tickTimer;
   double? _elevationAnchor;
   int _seqCounter = 0;
@@ -161,6 +205,34 @@ class RecorderNotifier extends Notifier<RecorderState> {
     );
   }
 
+  // Gene - Dec, 20, 2026: fetch current location and open OS settings through tracelet
+  Future<bool> fetchCurrentLocation({bool requestPermission = false}) async {
+    try {
+      final tracker = ref.read(locationTrackerFactoryProvider)(false);
+      final pos = await tracker.getCurrentPosition(
+        requestPermission: requestPermission,
+      );
+      if (pos == null) return false;
+      state = state.copyWith(
+        initialLat: pos.lat,
+        initialLng: pos.lng,
+        gpsAccuracyM: pos.accuracyM,
+        currentAltitudeM: pos.altitudeM,
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> openLocationSettings() async {
+    await ref.read(locationTrackerFactoryProvider)(false).openLocationSettings();
+  }
+
+  Future<void> openAppSettings() async {
+    await ref.read(locationTrackerFactoryProvider)(false).openAppSettings();
+  }
+
   void setDriveMode(DriveMode mode) {
     state = state.copyWith(driveMode: mode);
   }
@@ -179,7 +251,11 @@ class RecorderNotifier extends Notifier<RecorderState> {
       mode: state.driveMode,
     );
 
-    await _setWakelock(true);
+    // Gene - Dec, 20, 2026: respect keepScreenAwake preference
+    // await _setWakelock(true);
+    if (ref.read(appSettingsProvider).keepScreenAwake) {
+      await _setWakelock(true);
+    }
 
     state = RecorderState(
       status: RecorderStatus.recording,
@@ -188,6 +264,8 @@ class RecorderNotifier extends Notifier<RecorderState> {
       selectedVehicleId: state.selectedVehicleId,
       driveMode: state.driveMode,
       isSimulated: simulated,
+      initialLat: state.initialLat,
+      initialLng: state.initialLng,
     );
 
     _startStreams(simulated: simulated);
@@ -197,19 +275,51 @@ class RecorderNotifier extends Notifier<RecorderState> {
     _cleanupStreams();
     final settings = ref.read(appSettingsProvider);
     final tracker = ref.read(locationTrackerFactoryProvider)(simulated);
+    _activeTracker = tracker;
 
-    _locationSub = tracker.track(profile: settings.gpsProfile).listen(
+    final options = TrackerOptions(
+      useKalmanFilter: settings.kalmanSmoothing,
+      enableDrivingEvents: settings.drivingEventsEnabled,
+      speedLimitKmh: settings.speedAlertKmh,
+    );
+
+    _drivingSub = tracker.drivingEvents.listen((event) {
+      if (state.status != RecorderStatus.recording) return;
+      state = state.copyWith(
+        drivingEvents: [...state.drivingEvents, event],
+        latestDrivingEvent: event,
+      );
+    });
+
+    _locationSub = tracker
+        .track(profile: settings.gpsProfile, options: options)
+        .listen(
       _onLocationFix,
       onError: (Object err) {
+        final kind = err is LocationTrackerException
+            ? err.kind
+            : LocationErrorKind.unknown;
+        // Drop failed subscription so resume restarts cleanly.
+        _locationSub?.cancel();
+        _locationSub = null;
+        _drivingSub?.cancel();
+        _drivingSub = null;
         state = state.copyWith(
           status: RecorderStatus.paused,
           errorMessage: err.toString(),
+          errorKind: kind,
+          isAutoPaused: false,
+          isSpeedAlertActive: false,
         );
       },
       onDone: () {
         // Simulated stream finished naturally; leave in paused state so user can save.
         if (state.status == RecorderStatus.recording && state.isSimulated) {
-          state = state.copyWith(status: RecorderStatus.paused);
+          state = state.copyWith(
+            status: RecorderStatus.paused,
+            isAutoPaused: false,
+            isSpeedAlertActive: false,
+          );
         }
       },
     );
@@ -221,11 +331,14 @@ class RecorderNotifier extends Notifier<RecorderState> {
       final isMoving = !autoPause || state.currentSpeedMps >= 0.85;
       final nextMoving = isMoving ? state.movingSec + 1 : state.movingSec;
       final nextAvg = nextMoving > 0 ? state.distanceM / nextMoving : 0.0;
+      final showAutoPaused =
+          autoPause && state.livePoints.isNotEmpty && !isMoving;
 
       state = state.copyWith(
         elapsedSec: nextElapsed,
         movingSec: nextMoving,
         avgSpeedMps: nextAvg,
+        isAutoPaused: showAutoPaused,
       );
 
       if (nextElapsed % 5 == 0) {
@@ -286,6 +399,12 @@ class RecorderNotifier extends Notifier<RecorderState> {
     final nextSamples = [...state.liveSamples, nextSample];
     _pendingFlush.add(point);
 
+    final speedLimitKmh = ref.read(appSettingsProvider).speedAlertKmh;
+    final speedAlertActive = speedLimitKmh != null &&
+        (result.smoothedSpeedMps * 3.6) > speedLimitKmh;
+    final nextHeading =
+        point.headingDeg >= 0 ? point.headingDeg : state.currentHeadingDeg;
+
     state = state.copyWith(
       currentSpeedMps: result.smoothedSpeedMps,
       maxSpeedMps: result.sustainedPeakMps,
@@ -294,7 +413,12 @@ class RecorderNotifier extends Notifier<RecorderState> {
       elevationGainM: nextElevGain,
       maxAltitudeM: nextMaxAlt,
       currentAltitudeM: point.altitudeM,
+      currentHeadingDeg: nextHeading,
       gpsAccuracyM: point.accuracyM,
+      isAutoPaused: result.smoothedSpeedMps >= 0.85
+          ? false
+          : state.isAutoPaused,
+      isSpeedAlertActive: speedAlertActive,
       livePoints: nextPoints,
       liveSamples: nextSamples,
       clearError: true,
@@ -331,9 +455,12 @@ class RecorderNotifier extends Notifier<RecorderState> {
   void pauseRecording() {
     if (state.status != RecorderStatus.recording) return;
     _filter.breakSegment();
+    unawaited(_activeTracker?.setPaused(true));
     state = state.copyWith(
       status: RecorderStatus.paused,
       currentSpeedMps: 0,
+      isAutoPaused: false,
+      isSpeedAlertActive: false,
     );
     unawaited(_flushCheckpoint());
   }
@@ -341,9 +468,15 @@ class RecorderNotifier extends Notifier<RecorderState> {
   void resumeRecording() {
     if (state.status != RecorderStatus.paused) return;
     _filter.breakSegment();
-    state = state.copyWith(status: RecorderStatus.recording, clearError: true);
+    state = state.copyWith(
+      status: RecorderStatus.recording,
+      clearError: true,
+      isAutoPaused: false,
+    );
     if (_locationSub == null) {
       _startStreams(simulated: state.isSimulated);
+    } else {
+      unawaited(_activeTracker?.setPaused(false));
     }
   }
 
@@ -433,6 +566,13 @@ class RecorderNotifier extends Notifier<RecorderState> {
       pending.durationSec,
       endedAt.difference(pending.startedAt).inSeconds,
     );
+    final recomputed = _recomputeStats(points);
+    final mergedDist = math.max(pending.distanceMeters, recomputed.distanceM);
+    final mergedMoving =
+        pending.movingDurationSec > 0 ? pending.movingDurationSec : durationSec;
+    final mergedAvg = mergedMoving > 0
+        ? math.max(pending.avgSpeedMps, mergedDist / mergedMoving)
+        : pending.avgSpeedMps;
     final saved = await repo.finalizeDrive(
       driveId: pending.id,
       vehicleId: pending.vehicleId,
@@ -442,19 +582,42 @@ class RecorderNotifier extends Notifier<RecorderState> {
       visibility: pending.visibility,
       startedAt: pending.startedAt,
       endedAt: endedAt,
-      distanceM: pending.distanceMeters,
+      // Gene - Dec, 20, 2026: recompute stats from raw points so stale checkpoints stay accurate
+      distanceM: mergedDist,
       durationSec: durationSec,
-      movingDurationSec:
-          pending.movingDurationSec > 0 ? pending.movingDurationSec : durationSec,
-      maxSpeedMps: pending.maxSpeedMps,
-      avgSpeedMps: pending.avgSpeedMps,
-      elevationGainM: pending.elevationGainM,
-      maxAltitudeM: pending.maxAltitudeM,
+      movingDurationSec: mergedMoving,
+      maxSpeedMps: math.max(pending.maxSpeedMps, recomputed.peakMps),
+      avgSpeedMps: mergedAvg,
+      elevationGainM: math.max(
+        pending.elevationGainM,
+        GeoMath.computeElevationGain(points),
+      ),
+      maxAltitudeM: math.max(pending.maxAltitudeM, recomputed.maxAltM),
       points: points,
     );
 
     state = state.copyWith(clearRecoverableDrive: true);
     return saved;
+  }
+
+  ({double distanceM, double peakMps, double maxAltM}) _recomputeStats(
+    List<RoutePointData> points,
+  ) {
+    final replay = GpsNoiseFilter();
+    var distanceM = 0.0;
+    var maxAltM = points.first.altitudeM;
+    for (final p in points) {
+      final res = replay.ingest(p);
+      if (res.accepted) {
+        distanceM += res.distanceDeltaM;
+        if (p.altitudeM > maxAltM) maxAltM = p.altitudeM;
+      }
+    }
+    return (
+      distanceM: distanceM,
+      peakMps: replay.sustainedPeakMps,
+      maxAltM: maxAltM,
+    );
   }
 
   Future<void> discardRecoverableDrive() async {
@@ -480,6 +643,13 @@ class RecorderNotifier extends Notifier<RecorderState> {
   void _cleanupStreams() {
     _locationSub?.cancel();
     _locationSub = null;
+    _drivingSub?.cancel();
+    _drivingSub = null;
+    final tracker = _activeTracker;
+    _activeTracker = null;
+    if (tracker != null) {
+      unawaited(tracker.stop());
+    }
     _tickTimer?.cancel();
     _tickTimer = null;
   }

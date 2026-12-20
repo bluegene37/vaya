@@ -58,6 +58,9 @@
 	<array>
 		<string>location</string>
 	</array>
+	<!-- Gene - Dec, 20, 2026: add motion description for tracelet driving events -->
+	<key>NSMotionUsageDescription</key>
+	<string>Vaya uses motion sensors to detect driving events like hard braking, acceleration, and cornering while recording a drive.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Vaya uses your photo library to attach vehicle and drive photos to your garage and brag cards.</string>
 	<key>NSCameraUsageDescription</key>

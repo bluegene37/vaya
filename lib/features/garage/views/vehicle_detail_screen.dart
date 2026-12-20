@@ -7,6 +7,8 @@ import 'package:vaya/core/providers/settings_providers.dart';
 import 'package:vaya/core/theme/vaya_theme.dart';
 import 'package:vaya/core/utils/units_formatter.dart';
 import 'package:vaya/core/widgets/kpi_card.dart';
+// Gene - Dec, 20, 2026: add quick-record button and delete option on vehicle detail
+import 'package:vaya/core/widgets/neu_surface.dart';
 import 'package:vaya/core/widgets/route_thumbnail_painter.dart';
 import 'package:vaya/core/widgets/status_badge.dart';
 import 'package:vaya/data/repositories/drive_repository.dart';
@@ -14,6 +16,7 @@ import 'package:vaya/data/repositories/vehicle_repository.dart';
 import 'package:vaya/domain/models/drive.dart';
 import 'package:vaya/features/garage/providers/garage_providers.dart';
 import 'package:vaya/features/garage/widgets/vehicle_avatar.dart';
+import 'package:vaya/features/recorder/providers/recorder_notifier.dart';
 
 final _vehicleDrivesProvider =
     StreamProvider.family<List<DriveRecord>, String>((ref, vehicleId) {
@@ -24,6 +27,35 @@ class VehicleDetailScreen extends ConsumerWidget {
   const VehicleDetailScreen({super.key, required this.vehicleId});
 
   final String vehicleId;
+
+  Future<void> _deleteVehicle(
+    BuildContext context,
+    WidgetRef ref,
+    String id,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Remove vehicle?'),
+        content: const Text(
+          'Your past drives with this vehicle will stay in your history.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await ref.read(vehicleRepositoryProvider).deleteVehicle(id);
+    if (context.mounted) context.go('/garage');
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -65,6 +97,11 @@ class VehicleDetailScreen extends ConsumerWidget {
                 tooltip: 'Edit Vehicle',
                 onPressed: () => context.push('/garage/${v.id}/edit'),
                 icon: const Icon(Icons.edit_rounded),
+              ),
+              IconButton(
+                tooltip: 'Remove Vehicle',
+                onPressed: () => _deleteVehicle(context, ref, v.id),
+                icon: const Icon(Icons.delete_outline_rounded),
               ),
             ],
           ),
@@ -115,6 +152,15 @@ class VehicleDetailScreen extends ConsumerWidget {
                       ?.copyWith(color: scheme.onSurfaceVariant),
                 ),
               ],
+              const SizedBox(height: 16),
+              NeuButton(
+                onPressed: () {
+                  ref.read(recorderProvider.notifier).selectVehicle(v.id);
+                  context.go('/record');
+                },
+                icon: Icons.play_arrow_rounded,
+                label: 'Record Drive with ${v.displayName}',
+              ),
               const SizedBox(height: 16),
               Row(
                 children: [

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,9 +7,70 @@ import 'package:vaya/core/providers/database_provider.dart';
 import 'package:vaya/core/providers/settings_providers.dart';
 import 'package:vaya/data/local/app_database.dart';
 import 'package:vaya/data/services/location_tracker_service.dart';
+import 'package:vaya/domain/models/drive.dart';
 import 'package:vaya/domain/models/driver_profile.dart';
 import 'package:vaya/domain/models/enums.dart';
 import 'package:vaya/features/recorder/providers/recorder_notifier.dart';
+
+class _ErrorThenOkTracker implements LocationTrackerService {
+  bool failNext = true;
+
+  @override
+  Stream<DrivingTelemetryEvent> get drivingEvents => const Stream.empty();
+
+  @override
+  Stream<RoutePointData> track({
+    required GpsSamplingProfile profile,
+    TrackerOptions options = const TrackerOptions(),
+  }) async* {
+    if (failNext) {
+      failNext = false;
+      throw const LocationTrackerException(
+        LocationErrorKind.serviceDisabled,
+        'Location services are disabled.',
+      );
+    }
+    final now = DateTime.now().millisecondsSinceEpoch;
+    yield RoutePointData(
+      seq: 0,
+      lat: 34.0,
+      lng: -118.0,
+      speedMps: 20.0,
+      altitudeM: 100.0,
+      headingDeg: 90.0,
+      accuracyM: 4.0,
+      recordedAtMs: now,
+    );
+    yield RoutePointData(
+      seq: 1,
+      lat: 34.0002,
+      lng: -118.0,
+      speedMps: 30.0,
+      altitudeM: 105.0,
+      headingDeg: 90.0,
+      accuracyM: 4.0,
+      recordedAtMs: now + 1000,
+    );
+  }
+
+  @override
+  Future<RoutePointData?> getCurrentPosition({
+    bool requestPermission = false,
+  }) async =>
+      null;
+
+  @override
+  Future<void> setPaused(bool paused) async {}
+
+  @override
+  Future<void> stop() async {}
+
+  @override
+  Future<void> openLocationSettings() async {}
+
+  @override
+  Future<void> openAppSettings() async {}
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -25,7 +87,7 @@ void main() {
         locationTrackerFactoryProvider.overrideWithValue(
           (_) => SimulatedDriveTrackerService(
             tickInterval: const Duration(milliseconds: 5),
-            pointCount: 25,
+            pointCount: 40,
           ),
         ),
       ],
@@ -42,7 +104,7 @@ void main() {
     expect(container.read(recorderProvider).status, RecorderStatus.recording);
 
     // Wait for simulated points to stream in.
-    await Future<void>.delayed(const Duration(milliseconds: 220));
+    await Future<void>.delayed(const Duration(milliseconds: 260));
     final activeState = container.read(recorderProvider);
     expect(activeState.livePoints.length, greaterThanOrEqualTo(10));
     expect(activeState.distanceM, greaterThan(0));
@@ -70,5 +132,128 @@ void main() {
         await db.drivesDao.watchFinishedDrives(DriverProfile.guestId).first;
     expect(drivesInDb.length, 1);
     expect(drivesInDb.first.id, saved.id);
+  });
+
+  test('RecorderNotifier flags speed alert and recovers cleanly after GPS error', () async {
+    SharedPreferences.setMockInitialValues({'vaya_speed_alert_kmh': 80.0});
+    final prefs = await SharedPreferences.getInstance();
+    final db = AppDatabase(NativeDatabase.memory());
+    final tracker = _ErrorThenOkTracker();
+
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        appDatabaseProvider.overrideWithValue(db),
+        locationTrackerFactoryProvider.overrideWithValue((_) => tracker),
+      ],
+    );
+    addTearDown(() async {
+      container.dispose();
+      await db.close();
+    });
+
+    final notifier = container.read(recorderProvider.notifier);
+    await notifier.startRecording();
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+
+    final errState = container.read(recorderProvider);
+    expect(errState.status, RecorderStatus.paused);
+    expect(errState.errorKind, LocationErrorKind.serviceDisabled);
+
+    notifier.resumeRecording();
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+
+    final recovered = container.read(recorderProvider);
+    expect(recovered.status, RecorderStatus.recording);
+    expect(recovered.errorMessage, isNull);
+    expect(recovered.isSpeedAlertActive, isTrue);
+
+    await notifier.discardActive();
+  });
+
+  test('recoverInterruptedDrive recomputes stats when checkpoint is stale', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final db = AppDatabase(NativeDatabase.memory());
+    final now = DateTime.now().toUtc();
+
+    await db.drivesDao.upsertDrive(
+      DriveRecord(
+        id: 'stale_drive',
+        userId: DriverProfile.guestId,
+        title: 'Recording in progress',
+        mode: DriveMode.twisties,
+        visibility: DriveVisibility.private,
+        isRecording: true,
+        startedAt: now.subtract(const Duration(minutes: 5)),
+        distanceMeters: 0,
+        durationSec: 0,
+        movingDurationSec: 0,
+        maxSpeedMps: 0,
+        avgSpeedMps: 0,
+        elevationGainM: 0,
+        maxAltitudeM: 0,
+        createdAt: now,
+        updatedAt: now,
+      ),
+      queueSync: false,
+    );
+
+    final t0 = now.subtract(const Duration(minutes: 5)).millisecondsSinceEpoch;
+    await db.routePointsDao.insertBatch('stale_drive', [
+      RoutePointData(
+        seq: 0,
+        lat: 34.0,
+        lng: -118.0,
+        speedMps: 25.0,
+        altitudeM: 500.0,
+        headingDeg: 0,
+        accuracyM: 4.0,
+        recordedAtMs: t0,
+      ),
+      RoutePointData(
+        seq: 1,
+        lat: 34.0005,
+        lng: -118.0,
+        speedMps: 28.0,
+        altitudeM: 515.0,
+        headingDeg: 0,
+        accuracyM: 4.0,
+        recordedAtMs: t0 + 3000,
+      ),
+      RoutePointData(
+        seq: 2,
+        lat: 34.0010,
+        lng: -118.0,
+        speedMps: 30.0,
+        altitudeM: 530.0,
+        headingDeg: 0,
+        accuracyM: 4.0,
+        recordedAtMs: t0 + 6000,
+      ),
+    ]);
+
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        appDatabaseProvider.overrideWithValue(db),
+      ],
+    );
+    addTearDown(() async {
+      container.dispose();
+      await db.close();
+    });
+
+    container.read(recorderProvider);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(container.read(recorderProvider).recoverableDrive?.id, 'stale_drive');
+
+    final recovered =
+        await container.read(recorderProvider.notifier).recoverInterruptedDrive();
+    expect(recovered, isNotNull);
+    expect(recovered!.distanceMeters, greaterThan(100));
+    expect(recovered.maxSpeedMps, closeTo(28.0, 0.1));
+    expect(recovered.elevationGainM, closeTo(30.0, 0.1));
+    expect(recovered.maxAltitudeM, closeTo(530.0, 0.1));
   });
 }

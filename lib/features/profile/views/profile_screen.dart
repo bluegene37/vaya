@@ -27,57 +27,64 @@ class ProfileScreen extends ConsumerWidget {
     final userCtrl = TextEditingController(text: profile.username);
     final bioCtrl = TextEditingController(text: profile.bio ?? '');
 
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Edit Driver Profile'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: nameCtrl,
-              decoration: const InputDecoration(labelText: 'Display Name'),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: userCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Username',
-                prefixText: '@',
+    // Gene - Dec, 20, 2026: dispose dialog text controllers cleanly
+    try {
+      final saved = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Edit Driver Profile'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(labelText: 'Display Name'),
               ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: userCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Username',
+                  prefixText: '@',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: bioCtrl,
+                maxLines: 2,
+                decoration: const InputDecoration(labelText: 'Bio'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
             ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: bioCtrl,
-              maxLines: 2,
-              decoration: const InputDecoration(labelText: 'Bio'),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Save'),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
+      );
 
-    if (saved == true) {
-      await ref.read(authRepositoryProvider).updateProfile(
-            current: profile,
-            displayName: nameCtrl.text.trim().isEmpty
-                ? profile.displayName
-                : nameCtrl.text,
-            username: userCtrl.text.trim().isEmpty
-                ? profile.username
-                : userCtrl.text,
-            bio: bioCtrl.text,
-          );
+      if (saved == true) {
+        await ref.read(authRepositoryProvider).updateProfile(
+              current: profile,
+              displayName: nameCtrl.text.trim().isEmpty
+                  ? profile.displayName
+                  : nameCtrl.text,
+              username: userCtrl.text.trim().isEmpty
+                  ? profile.username
+                  : userCtrl.text,
+              bio: bioCtrl.text,
+            );
+      }
+    } finally {
+      nameCtrl.dispose();
+      userCtrl.dispose();
+      bioCtrl.dispose();
     }
   }
 

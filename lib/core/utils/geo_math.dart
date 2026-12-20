@@ -435,6 +435,17 @@ abstract final class GeoMath {
                           'time',
                           nest: p.timestamp.toUtc().toIso8601String(),
                         );
+                        // Gene - Dec, 20, 2026: include per-point speed in GPX extensions
+                        builder.element(
+                          'extensions',
+                          nest: () {
+                            builder.element(
+                              'speed',
+                              nest: (p.speedMps < 0 ? 0.0 : p.speedMps)
+                                  .toStringAsFixed(2),
+                            );
+                          },
+                        );
                       },
                     );
                   }
@@ -456,6 +467,16 @@ abstract final class GeoMath {
                           nest: s.altitudeM.toStringAsFixed(1),
                         );
                         builder.element('time', nest: ptTime);
+                        builder.element(
+                          'extensions',
+                          nest: () {
+                            builder.element(
+                              'speed',
+                              nest: (s.speedMps < 0 ? 0.0 : s.speedMps)
+                                  .toStringAsFixed(2),
+                            );
+                          },
+                        );
                       },
                     );
                   }

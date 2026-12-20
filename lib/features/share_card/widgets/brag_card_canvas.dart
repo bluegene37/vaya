@@ -44,6 +44,8 @@ class BragCardCanvas extends StatelessWidget {
     this.showVehicle = true,
     this.showRoute = true,
     this.showDate = true,
+    // Gene - Dec, 20, 2026: optional elevation climb stat on brag card
+    this.showElevation = false,
   });
 
   final DriveRecord drive;
@@ -57,6 +59,7 @@ class BragCardCanvas extends StatelessWidget {
   final bool showVehicle;
   final bool showRoute;
   final bool showDate;
+  final bool showElevation;
 
   @override
   Widget build(BuildContext context) {
@@ -260,6 +263,14 @@ class BragCardCanvas extends StatelessWidget {
                       label: 'AVG SPEED',
                       value: UnitsFormatter.formatSpeed(
                         drive.avgSpeedMps,
+                        unit,
+                      ),
+                    ),
+                  if (showElevation)
+                    _BragStat(
+                      label: 'CLIMB',
+                      value: UnitsFormatter.formatAltitude(
+                        drive.elevationGainM,
                         unit,
                       ),
                     ),

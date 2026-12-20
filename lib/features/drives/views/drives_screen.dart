@@ -30,7 +30,14 @@ class DrivesScreen extends ConsumerStatefulWidget {
 }
 
 class _DrivesScreenState extends ConsumerState<DrivesScreen> {
+  final TextEditingController _searchCtrl = TextEditingController();
   bool _seedingSample = false;
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
 
   Future<void> _seedSample() async {
     setState(() => _seedingSample = true);
@@ -93,6 +100,66 @@ class _DrivesScreenState extends ConsumerState<DrivesScreen> {
         children: [
           _HeroSummaryCard(records: records, unit: unit),
           const SizedBox(height: 12),
+          // Gene - Dec, 20, 2026: add drive search, sort menu, and mode filter chips
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _searchCtrl,
+                  onChanged: (v) =>
+                      ref.read(drivesFilterProvider.notifier).setSearchQuery(v),
+                  decoration: InputDecoration(
+                    hintText: 'Search drives or vehicles',
+                    prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    suffixIcon: filter.searchQuery.isNotEmpty
+                        ? IconButton(
+                            tooltip: 'Clear search',
+                            icon: const Icon(Icons.close_rounded, size: 18),
+                            onPressed: () {
+                              _searchCtrl.clear();
+                              ref
+                                  .read(drivesFilterProvider.notifier)
+                                  .setSearchQuery('');
+                            },
+                          )
+                        : null,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              PopupMenuButton<DriveSortOrder>(
+                tooltip: 'Sort drives',
+                initialValue: filter.sortOrder,
+                onSelected: (order) =>
+                    ref.read(drivesFilterProvider.notifier).setSortOrder(order),
+                icon: const Icon(Icons.sort_rounded),
+                itemBuilder: (_) => [
+                  for (final order in DriveSortOrder.values)
+                    PopupMenuItem(
+                      value: order,
+                      child: Row(
+                        children: [
+                          Icon(
+                            order == filter.sortOrder
+                                ? Icons.check_rounded
+                                : Icons.circle_outlined,
+                            size: 16,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(order.label),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
@@ -101,8 +168,9 @@ class _DrivesScreenState extends ConsumerState<DrivesScreen> {
                   label: const Text('All'),
                   selected:
                       filter.vehicleType == null && filter.vehicleId == null,
-                  onSelected: (_) =>
-                      ref.read(drivesFilterProvider.notifier).clear(),
+                  onSelected: (_) => ref
+                      .read(drivesFilterProvider.notifier)
+                      .clearVehicleFilter(),
                 ),
                 const SizedBox(width: 8),
                 ChoiceChip(
@@ -135,6 +203,24 @@ class _DrivesScreenState extends ConsumerState<DrivesScreen> {
               ],
             ),
           ),
+          const SizedBox(height: 8),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final mode in DriveMode.values) ...[
+                  ChoiceChip(
+                    avatar: Icon(mode.icon, size: 15),
+                    label: Text(mode.label),
+                    selected: filter.mode == mode,
+                    onSelected: (_) =>
+                        ref.read(drivesFilterProvider.notifier).setMode(mode),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+              ],
+            ),
+          ),
           const SizedBox(height: 14),
           drivesAsync.when(
             loading: () => const Padding(
@@ -144,6 +230,45 @@ class _DrivesScreenState extends ConsumerState<DrivesScreen> {
             error: (err, _) => Text('Error loading drives: $err'),
             data: (drives) {
               if (drives.isEmpty) {
+                if (filter.hasActiveFilters && records.totalDrives > 0) {
+                  return Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        children: [
+                          Icon(
+                            Icons.filter_list_off_rounded,
+                            size: 40,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            'No matching drives',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Try clearing your search or filters to see all drives.',
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodySmall
+                                ?.copyWith(color: scheme.onSurfaceVariant),
+                          ),
+                          const SizedBox(height: 14),
+                          FilledButton.tonalIcon(
+                            onPressed: () {
+                              _searchCtrl.clear();
+                              ref.read(drivesFilterProvider.notifier).clear();
+                            },
+                            icon: const Icon(Icons.clear_all_rounded),
+                            label: const Text('Clear Filters'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }
                 return Card(
                   child: Padding(
                     padding: const EdgeInsets.all(24),

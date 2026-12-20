@@ -64,4 +64,17 @@ abstract final class UnitsFormatter {
     return '${minutes.toString().padLeft(2, '0')}:'
         '${seconds.toString().padLeft(2, '0')}';
   }
+
+  // Gene - Dec, 20, 2026: add compass heading and G-force formatters for HUD and analytics
+  static String formatCompassHeading(double headingDeg) {
+    if (headingDeg.isNaN || headingDeg < 0) return '--';
+    const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+    final normalized = ((headingDeg % 360) + 360) % 360;
+    final idx = ((normalized + 22.5) ~/ 45) % 8;
+    return dirs[idx];
+  }
+
+  static String formatGForce(double g) {
+    return '${g.abs().toStringAsFixed(2)}G';
+  }
 }

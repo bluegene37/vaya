@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 // Gene - Dec, 6, 2026: use material_ui instead of deprecated flutter/material
 // import 'package:flutter/material.dart';
@@ -5,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:path/path.dart' as p;
@@ -12,6 +14,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:vaya/core/providers/settings_providers.dart';
 import 'package:vaya/core/theme/vaya_theme.dart';
+import 'package:vaya/core/utils/drive_telemetry_analyzer.dart';
 import 'package:vaya/core/utils/geo_math.dart';
 import 'package:vaya/core/utils/speed_color_ramp.dart';
 import 'package:vaya/core/utils/units_formatter.dart';
@@ -22,6 +25,7 @@ import 'package:vaya/core/widgets/neu_surface.dart';
 import 'package:vaya/core/widgets/vaya_map_tile_layer.dart';
 import 'package:vaya/core/widgets/status_badge.dart';
 import 'package:vaya/data/repositories/drive_repository.dart';
+import 'package:vaya/data/services/media_service.dart';
 import 'package:vaya/domain/models/drive.dart';
 import 'package:vaya/domain/models/enums.dart';
 import 'package:vaya/domain/models/vehicle.dart';
@@ -40,8 +44,117 @@ class DriveDetailScreen extends ConsumerStatefulWidget {
 }
 
 class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
+  final MapController _mapController = MapController();
+  Timer? _replayTimer;
   int? _scrubIndex;
+  bool _replaying = false;
   bool _exportingGpx = false;
+
+  @override
+  void dispose() {
+    _replayTimer?.cancel();
+    _mapController.dispose();
+    super.dispose();
+  }
+
+  void _toggleReplay(List<TelemetrySample> samples) {
+    if (samples.length < 2) return;
+    if (_replaying) {
+      _replayTimer?.cancel();
+      _replayTimer = null;
+      setState(() => _replaying = false);
+      return;
+    }
+
+    var idx = (_scrubIndex == null || _scrubIndex! >= samples.length - 1)
+        ? 0
+        : _scrubIndex!;
+    setState(() {
+      _replaying = true;
+      _scrubIndex = idx;
+    });
+
+    _replayTimer = Timer.periodic(const Duration(milliseconds: 120), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      idx++;
+      if (idx >= samples.length) {
+        timer.cancel();
+        _replayTimer = null;
+        setState(() => _replaying = false);
+        return;
+      }
+      setState(() => _scrubIndex = idx);
+    });
+  }
+
+  void _fitRoute(List<LatLng> points) {
+    if (points.length < 2) return;
+    try {
+      _mapController.fitCamera(
+        CameraFit.bounds(
+          bounds: LatLngBounds.fromPoints(points),
+          padding: const EdgeInsets.all(36),
+          maxZoom: 16.0,
+        ),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _addPhoto(DriveRecord drive, ImageSource source) async {
+    final path = await ref.read(mediaServiceProvider).pickAndPersistImage(
+          source: source,
+          folder: 'drives',
+        );
+    if (path == null) return;
+    await ref.read(driveRepositoryProvider).updateMetadata(
+          drive,
+          title: drive.title,
+          notes: drive.notes,
+          visibility: drive.visibility,
+          photoPaths: [...drive.photoPaths, path],
+        );
+  }
+
+  Future<void> _removeLocalPhoto(DriveRecord drive, String path) async {
+    final next = drive.photoPaths.where((p) => p != path).toList();
+    await ref.read(driveRepositoryProvider).updateMetadata(
+          drive,
+          title: drive.title,
+          notes: drive.notes,
+          visibility: drive.visibility,
+          photoPaths: next,
+        );
+  }
+
+  void _previewPhoto({String? filePath, String? imageUrl}) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.black,
+        insetPadding: const EdgeInsets.all(16),
+        child: Stack(
+          children: [
+            InteractiveViewer(
+              child: filePath != null
+                  ? Image.file(File(filePath), fit: BoxFit.contain)
+                  : Image.network(imageUrl!, fit: BoxFit.contain),
+            ),
+            Positioned(
+              top: 8,
+              right: 8,
+              child: IconButton(
+                onPressed: () => Navigator.pop(ctx),
+                icon: const Icon(Icons.close_rounded, color: Colors.white),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Future<void> _exportGpx(DriveRecord drive) async {
     setState(() => _exportingGpx = true);
@@ -70,72 +183,124 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
     }
   }
 
-  Future<void> _editMetadata(DriveRecord drive) async {
+  Future<void> _editMetadata(
+    DriveRecord drive,
+    List<VehicleWithStats> garage,
+  ) async {
     final titleCtrl = TextEditingController(text: drive.title);
     final notesCtrl = TextEditingController(text: drive.notes ?? '');
     var visibility = drive.visibility;
+    var mode = drive.mode;
+    String? vehicleId = drive.vehicleId;
 
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Edit Drive'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: titleCtrl,
-                decoration: const InputDecoration(labelText: 'Title'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: notesCtrl,
-                maxLines: 3,
-                decoration: const InputDecoration(labelText: 'Notes'),
-              ),
-              const SizedBox(height: 12),
-              SegmentedButton<DriveVisibility>(
-                segments: const [
-                  ButtonSegment(
-                    value: DriveVisibility.private,
-                    label: Text('Private'),
+    bool? saved;
+    try {
+      saved = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            title: const Text('Edit Drive'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    controller: titleCtrl,
+                    decoration: const InputDecoration(labelText: 'Title'),
                   ),
-                  ButtonSegment(
-                    value: DriveVisibility.unlisted,
-                    label: Text('Unlisted'),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: notesCtrl,
+                    maxLines: 3,
+                    decoration: const InputDecoration(labelText: 'Notes'),
                   ),
-                  ButtonSegment(
-                    value: DriveVisibility.public,
-                    label: Text('Public'),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<DriveMode>(
+                    initialValue: mode,
+                    decoration: const InputDecoration(labelText: 'Drive Mode'),
+                    items: [
+                      for (final m in DriveMode.values)
+                        DropdownMenuItem(value: m, child: Text(m.label)),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setDialogState(() => mode = v);
+                    },
+                  ),
+                  if (garage.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String?>(
+                      initialValue: garage.any((g) => g.vehicle.id == vehicleId)
+                          ? vehicleId
+                          : null,
+                      decoration: const InputDecoration(labelText: 'Vehicle'),
+                      items: [
+                        const DropdownMenuItem<String?>(
+                          value: null,
+                          child: Text('None'),
+                        ),
+                        for (final g in garage)
+                          DropdownMenuItem<String?>(
+                            value: g.vehicle.id,
+                            child: Text(g.vehicle.displayName),
+                          ),
+                      ],
+                      onChanged: (v) => setDialogState(() => vehicleId = v),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  SegmentedButton<DriveVisibility>(
+                    segments: const [
+                      ButtonSegment(
+                        value: DriveVisibility.private,
+                        label: Text('Private'),
+                      ),
+                      ButtonSegment(
+                        value: DriveVisibility.unlisted,
+                        label: Text('Unlisted'),
+                      ),
+                      ButtonSegment(
+                        value: DriveVisibility.public,
+                        label: Text('Public'),
+                      ),
+                    ],
+                    selected: {visibility},
+                    onSelectionChanged: (set) =>
+                        setDialogState(() => visibility = set.first),
                   ),
                 ],
-                selected: {visibility},
-                onSelectionChanged: (set) =>
-                    setDialogState(() => visibility = set.first),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Save'),
               ),
             ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Save'),
-            ),
-          ],
         ),
-      ),
-    );
+      );
 
-    if (saved == true) {
-      await ref.read(driveRepositoryProvider).updateMetadata(
-            drive,
-            title: titleCtrl.text.trim().isEmpty ? drive.title : titleCtrl.text,
-            notes: notesCtrl.text,
-            visibility: visibility,
-          );
+      if (saved == true) {
+        await ref.read(driveRepositoryProvider).updateMetadata(
+              drive,
+              title: titleCtrl.text.trim().isEmpty
+                  ? drive.title
+                  : titleCtrl.text,
+              notes: notesCtrl.text,
+              visibility: visibility,
+              mode: mode,
+              vehicleId: vehicleId,
+              updateVehicleId: true,
+            );
+      }
+    } finally {
+      titleCtrl.dispose();
+      notesCtrl.dispose();
     }
   }
 
@@ -217,7 +382,7 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
               PopupMenuButton<String>(
                 onSelected: (value) {
                   if (value == 'gpx') _exportGpx(drive);
-                  if (value == 'edit') _editMetadata(drive);
+                  if (value == 'edit') _editMetadata(drive, garage);
                   if (value == 'delete') _deleteDrive(drive);
                 },
                 itemBuilder: (_) => const [
@@ -243,6 +408,7 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
                     child: Stack(
                       children: [
                         FlutterMap(
+                          mapController: _mapController,
                           options: MapOptions(
                             initialCenter: points.isNotEmpty
                                 ? points.first
@@ -333,6 +499,39 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
                               ),
                           ],
                         ),
+                        if (hasBounds)
+                          Positioned(
+                            top: 8,
+                            right: 8,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton.filledTonal(
+                                  visualDensity: VisualDensity.compact,
+                                  tooltip: _replaying
+                                      ? 'Pause replay'
+                                      : 'Replay route',
+                                  onPressed: () => _toggleReplay(samples),
+                                  icon: Icon(
+                                    _replaying
+                                        ? Icons.pause_rounded
+                                        : Icons.play_arrow_rounded,
+                                    size: 18,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                IconButton.filledTonal(
+                                  visualDensity: VisualDensity.compact,
+                                  tooltip: 'Fit route',
+                                  onPressed: () => _fitRoute(points),
+                                  icon: const Icon(
+                                    Icons.fit_screen_rounded,
+                                    size: 18,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         Positioned(
                           right: 8,
                           bottom: 8,
@@ -480,6 +679,23 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
                   ),
                 ],
               ),
+              if (drive.durationSec > drive.movingDurationSec &&
+                  drive.movingDurationSec > 0) ...[
+                const SizedBox(height: 6),
+                Text(
+                  'Total ${UnitsFormatter.formatDuration(drive.durationSec)} • Stopped ${UnitsFormatter.formatDuration(drive.durationSec - drive.movingDurationSec)}',
+                  style: Theme.of(context)
+                      .textTheme
+                      .labelSmall
+                      ?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+              ],
+              const SizedBox(height: 14),
+              // Gene - Dec, 20, 2026: performance launches, G-forces, smoothness, and splits
+              _DriveAnalyticsSection(
+                drive: drive,
+                unit: unit,
+              ),
               const SizedBox(height: 14),
               SpeedZonesBar(samples: samples),
               const SizedBox(height: 14),
@@ -488,6 +704,16 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
                 unit: unit,
                 scrubIndex: _scrubIndex,
                 onScrubIndex: (idx) => setState(() => _scrubIndex = idx),
+              ),
+              const SizedBox(height: 14),
+              // Gene - Dec, 20, 2026: drive photo gallery with camera, gallery, preview, and delete
+              _DrivePhotosSection(
+                drive: drive,
+                onAddCamera: () => _addPhoto(drive, ImageSource.camera),
+                onAddGallery: () => _addPhoto(drive, ImageSource.gallery),
+                onRemoveLocal: (path) => _removeLocalPhoto(drive, path),
+                onPreviewFile: (path) => _previewPhoto(filePath: path),
+                onPreviewUrl: (url) => _previewPhoto(imageUrl: url),
               ),
               const SizedBox(height: 14),
               OutlinedButton.icon(
@@ -516,6 +742,346 @@ class _MapPin extends StatelessWidget {
         color: color,
         shape: BoxShape.circle,
         border: Border.all(color: Colors.white, width: 2.5),
+      ),
+    );
+  }
+}
+
+class _DriveAnalyticsSection extends ConsumerWidget {
+  const _DriveAnalyticsSection({
+    required this.drive,
+    required this.unit,
+  });
+
+  final DriveRecord drive;
+  final UnitSystem unit;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final rawPoints =
+        ref.watch(driveRawPointsProvider(drive.id)).value ?? const [];
+    final analytics = DriveTelemetryAnalyzer.analyze(
+      rawPoints: rawPoints,
+      fallbackSamples: drive.telemetrySamples,
+      unit: unit,
+    );
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final sprint = unit == UnitSystem.metric
+        ? analytics.zeroToHundredKmh
+        : analytics.zeroToSixtyMph;
+    final splitUnit = UnitsFormatter.distanceUnit(unit);
+
+    return NeuSurface(
+      style: NeuStyle.raised,
+      borderRadius: 18,
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                'Performance & Dynamics',
+                style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const Spacer(),
+              StatusBadge(
+                label: 'Smooth ${analytics.smoothnessScore}/100',
+                color: analytics.smoothnessScore >= 80
+                    ? VayaColors.success
+                    : analytics.smoothnessScore >= 55
+                        ? VayaColors.warning
+                        : VayaColors.error,
+                compact: true,
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              _AnalyticsCell(
+                label: unit == UnitSystem.metric ? '0-100 KM/H' : '0-60 MPH',
+                value: sprint != null
+                    ? '${sprint.durationSec.toStringAsFixed(1)}s'
+                    : '--',
+                accent: VayaColors.electricEmerald,
+              ),
+              _AnalyticsCell(
+                label: '1/4 MILE',
+                value: analytics.quarterMile != null
+                    ? '${analytics.quarterMile!.durationSec.toStringAsFixed(1)}s'
+                    : '--',
+              ),
+              _AnalyticsCell(
+                label: 'PEAK ACCEL',
+                value: UnitsFormatter.formatGForce(analytics.maxAccelG),
+                accent: VayaColors.electricCobalt,
+              ),
+              _AnalyticsCell(
+                label: 'PEAK BRAKE',
+                value: UnitsFormatter.formatGForce(analytics.maxBrakingG),
+                accent: VayaColors.speedPeak,
+              ),
+            ],
+          ),
+          if (analytics.totalHarshEvents > 0) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                if (analytics.harshAccelCount > 0)
+                  StatusBadge(
+                    label: '${analytics.harshAccelCount} Hard Pulls',
+                    color: VayaColors.electricCobalt,
+                    compact: true,
+                  ),
+                if (analytics.harshBrakeCount > 0)
+                  StatusBadge(
+                    label: '${analytics.harshBrakeCount} Hard Brakes',
+                    color: VayaColors.speedPeak,
+                    compact: true,
+                  ),
+                if (analytics.sharpCornerCount > 0)
+                  StatusBadge(
+                    label: '${analytics.sharpCornerCount} Sharp Corners',
+                    color: VayaColors.warning,
+                    compact: true,
+                  ),
+              ],
+            ),
+          ],
+          if (analytics.splits.isNotEmpty) ...[
+            const Divider(height: 22),
+            Text(
+              'Splits (per $splitUnit)',
+              style: textTheme.labelLarge,
+            ),
+            const SizedBox(height: 8),
+            for (final split in analytics.splits.take(10))
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 54,
+                      child: Text(
+                        '$splitUnit ${split.splitNumber}',
+                        style: textTheme.labelMedium?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Text(
+                        '${UnitsFormatter.formatSpeed(split.avgSpeedMps, unit)} avg',
+                        style: VayaTypography.tabularStyle(textTheme.bodySmall),
+                      ),
+                    ),
+                    Expanded(
+                      child: Text(
+                        '${UnitsFormatter.formatSpeed(split.maxSpeedMps, unit)} max',
+                        style: VayaTypography.tabularStyle(
+                          textTheme.bodySmall?.copyWith(
+                            color: VayaColors.speedPeak,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Text(
+                      '${split.elevationDeltaM >= 0 ? '+' : ''}${UnitsFormatter.formatAltitude(split.elevationDeltaM, unit)}',
+                      style: VayaTypography.tabularStyle(
+                        textTheme.labelSmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _AnalyticsCell extends StatelessWidget {
+  const _AnalyticsCell({
+    required this.label,
+    required this.value,
+    this.accent,
+  });
+
+  final String label;
+  final String value;
+  final Color? accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    return Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: textTheme.labelSmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+              fontSize: 9.5,
+              letterSpacing: 0.4,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: VayaTypography.tabularStyle(
+              textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w800,
+                color: accent ?? scheme.onSurface,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DrivePhotosSection extends StatelessWidget {
+  const _DrivePhotosSection({
+    required this.drive,
+    required this.onAddCamera,
+    required this.onAddGallery,
+    required this.onRemoveLocal,
+    required this.onPreviewFile,
+    required this.onPreviewUrl,
+  });
+
+  final DriveRecord drive;
+  final VoidCallback onAddCamera;
+  final VoidCallback onAddGallery;
+  final ValueChanged<String> onRemoveLocal;
+  final ValueChanged<String> onPreviewFile;
+  final ValueChanged<String> onPreviewUrl;
+
+  @override
+  Widget build(BuildContext context) {
+    final localFiles = drive.photoPaths
+        .where((path) => File(path).existsSync())
+        .toList();
+    final remoteUrls = drive.photoUrls.where((u) => u.isNotEmpty).toList();
+    final scheme = Theme.of(context).colorScheme;
+
+    return NeuSurface(
+      style: NeuStyle.raised,
+      borderRadius: 18,
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                'Photos',
+                style: Theme.of(context)
+                    .textTheme
+                    .titleSmall
+                    ?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const Spacer(),
+              TextButton.icon(
+                onPressed: onAddCamera,
+                icon: const Icon(Icons.photo_camera_rounded, size: 18),
+                label: const Text('Camera'),
+              ),
+              TextButton.icon(
+                onPressed: onAddGallery,
+                icon: const Icon(Icons.add_photo_alternate_rounded, size: 18),
+                label: const Text('Gallery'),
+              ),
+            ],
+          ),
+          if (localFiles.isEmpty && remoteUrls.isEmpty)
+            Text(
+              'No photos attached to this drive yet.',
+              style: Theme.of(context)
+                  .textTheme
+                  .bodySmall
+                  ?.copyWith(color: scheme.onSurfaceVariant),
+            )
+          else
+            SizedBox(
+              height: 92,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: [
+                  for (final path in localFiles)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 10),
+                      child: Stack(
+                        children: [
+                          GestureDetector(
+                            onTap: () => onPreviewFile(path),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(12),
+                              child: Image.file(
+                                File(path),
+                                width: 92,
+                                height: 92,
+                                fit: BoxFit.cover,
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            top: 4,
+                            right: 4,
+                            child: GestureDetector(
+                              onTap: () => onRemoveLocal(path),
+                              child: Container(
+                                width: 22,
+                                height: 22,
+                                decoration: const BoxDecoration(
+                                  color: Colors.black87,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(
+                                  Icons.close_rounded,
+                                  size: 14,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  for (final url in remoteUrls)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 10),
+                      child: GestureDetector(
+                        onTap: () => onPreviewUrl(url),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: Image.network(
+                            url,
+                            width: 92,
+                            height: 92,
+                            fit: BoxFit.cover,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+        ],
       ),
     );
   }

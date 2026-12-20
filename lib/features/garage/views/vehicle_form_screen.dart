@@ -104,9 +104,31 @@ class _VehicleFormScreenState extends ConsumerState<VehicleFormScreen> {
     _mods = List<String>.from(v.mods);
   }
 
+  // Gene - Dec, 20, 2026: let users pick camera or gallery for vehicle cover photo
   Future<void> _pickPhoto() async {
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_camera_rounded),
+              title: const Text('Take Photo'),
+              onTap: () => Navigator.pop(ctx, ImageSource.camera),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_rounded),
+              title: const Text('Choose from Gallery'),
+              onTap: () => Navigator.pop(ctx, ImageSource.gallery),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (source == null) return;
     final path = await ref.read(mediaServiceProvider).pickAndPersistImage(
-          source: ImageSource.gallery,
+          source: source,
           folder: 'vehicles',
         );
     if (path != null && mounted) {
@@ -309,6 +331,16 @@ class _VehicleFormScreenState extends ConsumerState<VehicleFormScreen> {
                       labelText: 'Year',
                       hintText: '2024',
                     ),
+                    // Gene - Dec, 20, 2026: validate year and horsepower ranges
+                    validator: (v) {
+                      final trimmed = v?.trim() ?? '';
+                      if (trimmed.isEmpty) return null;
+                      final parsed = int.tryParse(trimmed);
+                      if (parsed == null || parsed < 1900 || parsed > 2035) {
+                        return '1900-2035';
+                      }
+                      return null;
+                    },
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -345,6 +377,15 @@ class _VehicleFormScreenState extends ConsumerState<VehicleFormScreen> {
                       labelText: 'HP',
                       hintText: '502',
                     ),
+                    validator: (v) {
+                      final trimmed = v?.trim() ?? '';
+                      if (trimmed.isEmpty) return null;
+                      final parsed = int.tryParse(trimmed);
+                      if (parsed == null || parsed < 1 || parsed > 5000) {
+                        return '1-5000';
+                      }
+                      return null;
+                    },
                   ),
                 ),
               ],

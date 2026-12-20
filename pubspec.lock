@@ -89,6 +89,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "5.0.0"
+  build_cli_annotations:
+    dependency: transitive
+    description:
+      name: build_cli_annotations
+      sha256: e563c2e01de8974566a1998410d3f6f03521788160a02503b0b1f1a46c7b3d95
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.1.1"
   build_config:
     dependency: transitive
     description:
@@ -435,6 +443,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.5.0"
+  flutter_rust_bridge:
+    dependency: transitive
+    description:
+      name: flutter_rust_bridge
+      sha256: ec69331e2335ab4d456c0a9fc700892c2c85b72b9c0cb39df3ecfe8833d5d5c8
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.13.0"
   flutter_test:
     dependency: "direct dev"
     description: flutter
@@ -453,54 +469,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.7.1"
-  geolocator:
-    dependency: "direct main"
-    description:
-      name: geolocator
-      sha256: ee2212a3df8292ec4c90b91183b8001d3f5a800823c974b570c5f9344ca320dc
-      url: "https://pub.dev"
-    source: hosted
-    version: "14.0.1"
-  geolocator_android:
-    dependency: transitive
-    description:
-      name: geolocator_android
-      sha256: e67583809a1fab5f4a2255902978e2bc095ace9451fde0d9624e54facd0a5c22
-      url: "https://pub.dev"
-    source: hosted
-    version: "5.2.1"
-  geolocator_apple:
-    dependency: transitive
-    description:
-      name: geolocator_apple
-      sha256: b19444110277c42f9783eb59bf475ab63758d8d4240710244905f545b957b2c5
-      url: "https://pub.dev"
-    source: hosted
-    version: "2.4.4"
-  geolocator_platform_interface:
-    dependency: transitive
-    description:
-      name: geolocator_platform_interface
-      sha256: e012af6b7e2674e7500237ab11e44ac9119e87fd0105e7bb55cde1750e8e5d80
-      url: "https://pub.dev"
-    source: hosted
-    version: "4.4.1"
-  geolocator_web:
-    dependency: transitive
-    description:
-      name: geolocator_web
-      sha256: "19e485a0f8d6a88abcf9c53cba3a4105e14b7435ed8ac1c108c067b938fe8429"
-      url: "https://pub.dev"
-    source: hosted
-    version: "4.1.4"
-  geolocator_windows:
-    dependency: transitive
-    description:
-      name: geolocator_windows
-      sha256: "175435404d20278ffd220de83c2ca293b73db95eafbdc8131fe8609be1421eb6"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.2.5"
   glob:
     dependency: transitive
     description:
@@ -1258,6 +1226,46 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.7.14"
+  tracelet:
+    dependency: "direct main"
+    description:
+      name: tracelet
+      sha256: ea9496fd4112bef2f6a99fd6a605b2fc1139b09d81e3bf0cbc4d3d566260a533
+      url: "https://pub.dev"
+    source: hosted
+    version: "3.8.10"
+  tracelet_android:
+    dependency: transitive
+    description:
+      name: tracelet_android
+      sha256: "7154567866c5f9a34b527d7bb3aee652d370e14b81ef32ac4bb24f2ba07ddb80"
+      url: "https://pub.dev"
+    source: hosted
+    version: "3.8.10"
+  tracelet_ios:
+    dependency: transitive
+    description:
+      name: tracelet_ios
+      sha256: "548db9069690ae1a74c84cf451864ff514b12d64aa2448b6f6df5e91475d0b41"
+      url: "https://pub.dev"
+    source: hosted
+    version: "3.8.10"
+  tracelet_platform_interface:
+    dependency: transitive
+    description:
+      name: tracelet_platform_interface
+      sha256: "69aeb0611985c5721e46240d62287542debc42b066f6b64769987610a6c64267"
+      url: "https://pub.dev"
+    source: hosted
+    version: "3.8.10"
+  tracelet_web:
+    dependency: transitive
+    description:
+      name: tracelet_web
+      sha256: c6ada9be0be5fc7c2360c16841508be27b00ec4b9096bf659ac9963f2bdeddb6
+      url: "https://pub.dev"
+    source: hosted
+    version: "3.8.10"
   typed_data:
     dependency: transitive
     description:

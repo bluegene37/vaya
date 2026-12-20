@@ -25,6 +25,11 @@ class AppSettings {
     this.autoPause = true,
     this.gpsProfile = GpsSamplingProfile.balanced,
     this.hasAcceptedSafetyPrompt = false,
+    // Gene - Dec, 20, 2026: add tracelet smoothing, events, wakelock, and speed alert settings
+    this.kalmanSmoothing = true,
+    this.drivingEventsEnabled = true,
+    this.keepScreenAwake = true,
+    this.speedAlertKmh,
   });
 
   final UnitSystem unitSystem;
@@ -33,6 +38,10 @@ class AppSettings {
   final bool autoPause;
   final GpsSamplingProfile gpsProfile;
   final bool hasAcceptedSafetyPrompt;
+  final bool kalmanSmoothing;
+  final bool drivingEventsEnabled;
+  final bool keepScreenAwake;
+  final double? speedAlertKmh;
 
   AppSettings copyWith({
     UnitSystem? unitSystem,
@@ -41,6 +50,11 @@ class AppSettings {
     bool? autoPause,
     GpsSamplingProfile? gpsProfile,
     bool? hasAcceptedSafetyPrompt,
+    bool? kalmanSmoothing,
+    bool? drivingEventsEnabled,
+    bool? keepScreenAwake,
+    double? speedAlertKmh,
+    bool clearSpeedAlert = false,
   }) {
     return AppSettings(
       unitSystem: unitSystem ?? this.unitSystem,
@@ -50,6 +64,11 @@ class AppSettings {
       gpsProfile: gpsProfile ?? this.gpsProfile,
       hasAcceptedSafetyPrompt:
           hasAcceptedSafetyPrompt ?? this.hasAcceptedSafetyPrompt,
+      kalmanSmoothing: kalmanSmoothing ?? this.kalmanSmoothing,
+      drivingEventsEnabled: drivingEventsEnabled ?? this.drivingEventsEnabled,
+      keepScreenAwake: keepScreenAwake ?? this.keepScreenAwake,
+      speedAlertKmh:
+          clearSpeedAlert ? null : (speedAlertKmh ?? this.speedAlertKmh),
     );
   }
 }
@@ -61,6 +80,11 @@ class AppSettingsNotifier extends Notifier<AppSettings> {
   static const _kAutoPause = 'vaya_auto_pause';
   static const _kGpsProfile = 'vaya_gps_profile';
   static const _kSafetyPrompt = 'vaya_safety_accepted';
+  // Gene - Dec, 20, 2026: prefs keys for new GPS and cockpit settings
+  static const _kKalmanSmoothing = 'vaya_kalman_smoothing';
+  static const _kDrivingEvents = 'vaya_driving_events';
+  static const _kKeepScreenAwake = 'vaya_keep_screen_awake';
+  static const _kSpeedAlertKmh = 'vaya_speed_alert_kmh';
 
   @override
   AppSettings build() {
@@ -72,6 +96,10 @@ class AppSettingsNotifier extends Notifier<AppSettings> {
       autoPause: prefs.getBool(_kAutoPause) ?? true,
       gpsProfile: GpsSamplingProfile.fromKey(prefs.getString(_kGpsProfile)),
       hasAcceptedSafetyPrompt: prefs.getBool(_kSafetyPrompt) ?? false,
+      kalmanSmoothing: prefs.getBool(_kKalmanSmoothing) ?? true,
+      drivingEventsEnabled: prefs.getBool(_kDrivingEvents) ?? true,
+      keepScreenAwake: prefs.getBool(_kKeepScreenAwake) ?? true,
+      speedAlertKmh: prefs.getDouble(_kSpeedAlertKmh),
     );
   }
 
@@ -118,6 +146,33 @@ class AppSettingsNotifier extends Notifier<AppSettings> {
   Future<void> setSafetyAccepted(bool value) async {
     state = state.copyWith(hasAcceptedSafetyPrompt: value);
     await ref.read(sharedPreferencesProvider).setBool(_kSafetyPrompt, value);
+  }
+
+  // Gene - Dec, 20, 2026: setters for tracelet GPS smoothing, events, wakelock, and speed alert
+  Future<void> setKalmanSmoothing(bool value) async {
+    state = state.copyWith(kalmanSmoothing: value);
+    await ref.read(sharedPreferencesProvider).setBool(_kKalmanSmoothing, value);
+  }
+
+  Future<void> setDrivingEventsEnabled(bool value) async {
+    state = state.copyWith(drivingEventsEnabled: value);
+    await ref.read(sharedPreferencesProvider).setBool(_kDrivingEvents, value);
+  }
+
+  Future<void> setKeepScreenAwake(bool value) async {
+    state = state.copyWith(keepScreenAwake: value);
+    await ref.read(sharedPreferencesProvider).setBool(_kKeepScreenAwake, value);
+  }
+
+  Future<void> setSpeedAlertKmh(double? kmh) async {
+    final prefs = ref.read(sharedPreferencesProvider);
+    if (kmh == null) {
+      state = state.copyWith(clearSpeedAlert: true);
+      await prefs.remove(_kSpeedAlertKmh);
+    } else {
+      state = state.copyWith(speedAlertKmh: kmh);
+      await prefs.setDouble(_kSpeedAlertKmh, kmh);
+    }
   }
 }
 

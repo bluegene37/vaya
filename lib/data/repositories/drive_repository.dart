@@ -173,6 +173,8 @@ class DriveRepository {
     return _db.drivesDao.hardDeleteDrive(driveId);
   }
 
+  // Gene - Dec, 20, 2026: support updating mode, vehicle, and photos alongside title/notes
+  /*
   Future<void> updateMetadata(
     DriveRecord current, {
     required String title,
@@ -185,6 +187,51 @@ class DriveRepository {
       visibility: visibility,
       syncState: _isGuest ? SyncState.localOnly : SyncState.pending,
       updatedAt: DateTime.now().toUtc(),
+    );
+    await _db.drivesDao.upsertDrive(updated, queueSync: !_isGuest);
+  }
+  */
+  Future<void> updateMetadata(
+    DriveRecord current, {
+    required String title,
+    String? notes,
+    required DriveVisibility visibility,
+    DriveMode? mode,
+    String? vehicleId,
+    bool updateVehicleId = false,
+    List<String>? photoPaths,
+  }) async {
+    final nextNotes = notes?.trim().isEmpty == true ? null : notes?.trim();
+    final updated = DriveRecord(
+      id: current.id,
+      userId: current.userId,
+      vehicleId: updateVehicleId ? vehicleId : current.vehicleId,
+      title: title.trim(),
+      notes: nextNotes,
+      mode: mode ?? current.mode,
+      visibility: visibility,
+      isRecording: current.isRecording,
+      startedAt: current.startedAt,
+      endedAt: current.endedAt,
+      distanceMeters: current.distanceMeters,
+      durationSec: current.durationSec,
+      movingDurationSec: current.movingDurationSec,
+      maxSpeedMps: current.maxSpeedMps,
+      avgSpeedMps: current.avgSpeedMps,
+      elevationGainM: current.elevationGainM,
+      maxAltitudeM: current.maxAltitudeM,
+      startLat: current.startLat,
+      startLng: current.startLng,
+      endLat: current.endLat,
+      endLng: current.endLng,
+      encodedPolyline: current.encodedPolyline,
+      telemetrySamples: current.telemetrySamples,
+      photoPaths: photoPaths ?? current.photoPaths,
+      photoUrls: current.photoUrls,
+      syncState: _isGuest ? SyncState.localOnly : SyncState.pending,
+      createdAt: current.createdAt,
+      updatedAt: DateTime.now().toUtc(),
+      deletedAt: current.deletedAt,
     );
     await _db.drivesDao.upsertDrive(updated, queueSync: !_isGuest);
   }

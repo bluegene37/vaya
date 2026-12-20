@@ -54,14 +54,40 @@ class _SaveDriveSheetState extends ConsumerState<SaveDriveSheet> {
     return '$period ${mode.label}';
   }
 
-  Future<void> _addPhoto() async {
+  // Gene - Dec, 20, 2026: allow choosing camera or gallery for drive photos
+  Future<void> _addPhoto({ImageSource source = ImageSource.gallery}) async {
     final path = await ref.read(mediaServiceProvider).pickAndPersistImage(
-          source: ImageSource.gallery,
+          source: source,
           folder: 'drives',
         );
     if (path != null && mounted) {
       setState(() => _photoPaths.add(path));
     }
+  }
+
+  Future<void> _confirmDiscard() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Discard this drive?'),
+        content: const Text(
+          'Your recorded GPS points and stats for this session will be deleted.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Keep'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Discard'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await ref.read(recorderProvider.notifier).discardActive();
+    if (mounted) Navigator.of(context).pop();
   }
 
   Future<void> _save() async {
@@ -111,6 +137,8 @@ class _SaveDriveSheetState extends ConsumerState<SaveDriveSheet> {
                 ),
                 const Spacer(),
                 TextButton(
+                  // Gene - Dec, 20, 2026: confirm before discarding recorded drive
+                  /*
                   onPressed: _saving
                       ? null
                       : () async {
@@ -119,6 +147,8 @@ class _SaveDriveSheetState extends ConsumerState<SaveDriveSheet> {
                               .discardActive();
                           if (context.mounted) Navigator.of(context).pop();
                         },
+                  */
+                  onPressed: _saving ? null : _confirmDiscard,
                   child: Text(
                     'Discard',
                     style: TextStyle(color: scheme.error),
@@ -211,29 +241,59 @@ class _SaveDriveSheetState extends ConsumerState<SaveDriveSheet> {
                 Text('Photos', style: Theme.of(context).textTheme.labelLarge),
                 const Spacer(),
                 TextButton.icon(
-                  onPressed: _addPhoto,
+                  onPressed: () => _addPhoto(source: ImageSource.camera),
+                  icon: const Icon(Icons.photo_camera_rounded),
+                  label: const Text('Camera'),
+                ),
+                TextButton.icon(
+                  onPressed: () => _addPhoto(source: ImageSource.gallery),
                   icon: const Icon(Icons.add_photo_alternate_rounded),
-                  label: const Text('Add Photo'),
+                  label: const Text('Gallery'),
                 ),
               ],
             ),
             if (_photoPaths.isNotEmpty)
               SizedBox(
-                height: 72,
+                height: 76,
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   itemCount: _photoPaths.length,
                   // Gene - Dec, 6, 2026: single underscore per unnecessary_underscores lint
                   // separatorBuilder: (_, __) => const SizedBox(width: 8),
                   separatorBuilder: (_, _) => const SizedBox(width: 8),
-                  itemBuilder: (_, idx) => ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: Image.file(
-                      File(_photoPaths[idx]),
-                      width: 72,
-                      height: 72,
-                      fit: BoxFit.cover,
-                    ),
+                  itemBuilder: (_, idx) => Stack(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: Image.file(
+                          File(_photoPaths[idx]),
+                          width: 72,
+                          height: 72,
+                          fit: BoxFit.cover,
+                        ),
+                      ),
+                      Positioned(
+                        top: 2,
+                        right: 2,
+                        child: GestureDetector(
+                          onTap: () =>
+                              setState(() => _photoPaths.removeAt(idx)),
+                          child: Container(
+                            width: 22,
+                            height: 22,
+                            decoration: const BoxDecoration(
+                              color: Colors.black87,
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.close_rounded,
+                              size: 14,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),

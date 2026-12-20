@@ -159,6 +159,8 @@ void main() {
                     unit: UnitSystem.metric,
                     template: template,
                     aspectRatio: ratio,
+                    // Gene - Dec, 20, 2026: exercise optional elevation climb stat
+                    showElevation: true,
                   ),
                 ),
               ),

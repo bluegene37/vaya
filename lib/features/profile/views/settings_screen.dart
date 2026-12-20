@@ -116,6 +116,76 @@ class SettingsScreen extends ConsumerWidget {
               ],
             ),
           ),
+          // Gene - Dec, 20, 2026: add tracelet GPS smoothing, events, wakelock, and speed alert controls
+          const Divider(height: 24),
+          Text(
+            'Tracelet GPS & Telemetry',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 6),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Kalman GPS Smoothing'),
+            subtitle: const Text(
+              'Smooth jitter and reject phantom position jumps',
+            ),
+            value: settings.kalmanSmoothing,
+            onChanged: notifier.setKalmanSmoothing,
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Driving Dynamics Detection'),
+            subtitle: const Text(
+              'Flag hard braking, hard pulls, and sharp corners',
+            ),
+            value: settings.drivingEventsEnabled,
+            onChanged: notifier.setDrivingEventsEnabled,
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Keep Screen Awake'),
+            subtitle: const Text(
+              'Keep the display on while recording a drive',
+            ),
+            value: settings.keepScreenAwake,
+            onChanged: notifier.setKeepScreenAwake,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Speed Alert',
+            style: Theme.of(context).textTheme.labelLarge,
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ChoiceChip(
+                label: const Text('Off'),
+                selected: settings.speedAlertKmh == null,
+                onSelected: (_) => notifier.setSpeedAlertKmh(null),
+              ),
+              for (final preset in (settings.unitSystem == UnitSystem.metric
+                  ? const <(String, double)>[
+                      ('80 km/h', 80),
+                      ('100 km/h', 100),
+                      ('120 km/h', 120),
+                      ('140 km/h', 140),
+                    ]
+                  : const <(String, double)>[
+                      ('55 mph', 88.5139),
+                      ('65 mph', 104.6074),
+                      ('75 mph', 120.7008),
+                      ('85 mph', 136.7942),
+                    ]))
+                ChoiceChip(
+                  label: Text(preset.$1),
+                  selected: settings.speedAlertKmh != null &&
+                      (settings.speedAlertKmh! - preset.$2).abs() < 1.0,
+                  onSelected: (_) => notifier.setSpeedAlertKmh(preset.$2),
+                ),
+            ],
+          ),
           // Gene - Dec, 8, 2026: add About Vaya branding tile and dialog
           const Divider(height: 28),
           ListTile(
