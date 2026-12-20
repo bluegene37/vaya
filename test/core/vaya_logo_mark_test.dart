@@ -114,4 +114,27 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets('VayaLogoMark renders transparent light-theme variant cleanly', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: VayaTheme.light,
+        home: const Scaffold(
+          body: VayaLogoMark(size: 40, showBackground: false),
+        ),
+      ),
+    );
+
+    expect(find.byType(VayaLogoMark), findsOneWidget);
+    expect(find.bySemanticsLabel('Vaya logo'), findsOneWidget);
+    final customPaint = tester.widget<CustomPaint>(
+      find.descendant(
+        of: find.byType(VayaLogoMark),
+        matching: find.byType(CustomPaint),
+      ),
+    );
+    expect(customPaint.painter, isNotNull);
+  });
 }

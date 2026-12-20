@@ -4,6 +4,8 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Gene - Dec, 20, 2026: swap monochrome adaptive icon to telemetry crest -->
+    <!--
     <path
         android:pathData="M 54.0,71.77 L 72.83,37.45"
         android:strokeColor="#FFFFFF"
@@ -14,4 +16,20 @@
         android:strokeColor="#FFFFFF"
         android:strokeWidth="10.94"
         android:strokeLineCap="round" />
+    -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M 31.26 75.54 A 29.68 29.68 0 0 1 50.38 27.00 L 51.20 33.67 A 22.96 22.96 0 0 0 36.41 71.22 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M 57.62 27.00 A 29.68 29.68 0 0 1 83.04 62.63 L 76.46 61.23 A 22.96 22.96 0 0 0 56.80 33.67 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M 81.12 68.53 A 29.68 29.68 0 0 1 76.40 75.94 L 71.33 71.52 A 22.96 22.96 0 0 0 74.98 65.80 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M 38.72 47.22 Q 38.42 46.46 39.23 46.57 L 45.81 47.51 Q 46.46 47.60 46.72 48.20 L 53.67 64.23 Q 54.00 64.99 54.76 65.29 L 60.50 67.60 Q 61.11 67.85 60.86 68.46 L 57.99 75.59 Q 57.44 76.96 55.97 76.96 L 52.03 76.96 Q 50.56 76.96 50.01 75.59 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M 61.28 48.20 Q 61.54 47.60 62.19 47.51 L 68.77 46.57 Q 69.58 46.46 69.28 47.22 L 62.63 64.05 Q 62.40 64.65 61.78 64.41 L 55.93 62.05 Q 55.32 61.81 55.58 61.21 Z" />
 </vector>
