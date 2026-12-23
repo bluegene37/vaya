@@ -117,10 +117,21 @@ class RouteThumbnailPainter extends CustomPainter {
     );
   }
 
+  // Gene - Dec, 23, 2026: repaint when grid visibility or color changes
+  @override
+  bool shouldRepaint(covariant RouteThumbnailPainter oldDelegate) {
+    return oldDelegate.samples != samples ||
+        oldDelegate.strokeWidth != strokeWidth ||
+        oldDelegate.monochromeColor != monochromeColor ||
+        oldDelegate.showGrid != showGrid ||
+        oldDelegate.gridColor != gridColor;
+  }
+  /*
   @override
   bool shouldRepaint(covariant RouteThumbnailPainter oldDelegate) {
     return oldDelegate.samples != samples ||
         oldDelegate.strokeWidth != strokeWidth ||
         oldDelegate.monochromeColor != monochromeColor;
   }
+  */
 }

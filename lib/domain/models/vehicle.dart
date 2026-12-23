@@ -60,6 +60,107 @@ class Vehicle {
     return parts.join(' ').trim();
   }
 
+  // Gene - Dec, 23, 2026: add clear flags and value equality with listEquals for mods
+  Vehicle copyWith({
+    String? id,
+    String? userId,
+    VehicleType? type,
+    String? nickname,
+    String? make,
+    String? model,
+    int? year,
+    bool clearYear = false,
+    String? trim,
+    bool clearTrim = false,
+    String? colorHex,
+    String? engineSpec,
+    bool clearEngineSpec = false,
+    int? horsepower,
+    bool clearHorsepower = false,
+    List<String>? mods,
+    String? photoPath,
+    bool clearPhotoPath = false,
+    String? photoUrl,
+    bool clearPhotoUrl = false,
+    bool? isPrimary,
+    SyncState? syncState,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+    DateTime? deletedAt,
+    bool clearDeletedAt = false,
+  }) {
+    return Vehicle(
+      id: id ?? this.id,
+      userId: userId ?? this.userId,
+      type: type ?? this.type,
+      nickname: nickname ?? this.nickname,
+      make: make ?? this.make,
+      model: model ?? this.model,
+      year: clearYear ? null : (year ?? this.year),
+      trim: clearTrim ? null : (trim ?? this.trim),
+      colorHex: colorHex ?? this.colorHex,
+      engineSpec: clearEngineSpec ? null : (engineSpec ?? this.engineSpec),
+      horsepower: clearHorsepower ? null : (horsepower ?? this.horsepower),
+      mods: mods ?? this.mods,
+      photoPath: clearPhotoPath ? null : (photoPath ?? this.photoPath),
+      photoUrl: clearPhotoUrl ? null : (photoUrl ?? this.photoUrl),
+      isPrimary: isPrimary ?? this.isPrimary,
+      syncState: syncState ?? this.syncState,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      deletedAt: clearDeletedAt ? null : (deletedAt ?? this.deletedAt),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        other is Vehicle &&
+            other.id == id &&
+            other.userId == userId &&
+            other.type == type &&
+            other.nickname == nickname &&
+            other.make == make &&
+            other.model == model &&
+            other.year == year &&
+            other.trim == trim &&
+            other.colorHex == colorHex &&
+            other.engineSpec == engineSpec &&
+            other.horsepower == horsepower &&
+            listEquals(other.mods, mods) &&
+            other.photoPath == photoPath &&
+            other.photoUrl == photoUrl &&
+            other.isPrimary == isPrimary &&
+            other.syncState == syncState &&
+            other.createdAt == createdAt &&
+            other.updatedAt == updatedAt &&
+            other.deletedAt == deletedAt;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        id,
+        userId,
+        type,
+        nickname,
+        make,
+        model,
+        year,
+        trim,
+        colorHex,
+        engineSpec,
+        horsepower,
+        Object.hashAll(mods),
+        photoPath,
+        photoUrl,
+        isPrimary,
+        syncState,
+        createdAt,
+        updatedAt,
+        deletedAt,
+      );
+
+  /*
   Vehicle copyWith({
     String? id,
     String? userId,
@@ -103,6 +204,7 @@ class Vehicle {
       deletedAt: deletedAt ?? this.deletedAt,
     );
   }
+  */
 }
 
 @immutable

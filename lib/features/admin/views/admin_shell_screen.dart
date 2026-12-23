@@ -3,6 +3,8 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:vaya/core/providers/settings_providers.dart';
 import 'package:vaya/core/theme/vaya_theme.dart';
+// Gene - Dec, 23, 2026: map raw auth and db errors to friendly messages
+import 'package:vaya/core/utils/error_mapper.dart';
 import 'package:vaya/core/utils/units_formatter.dart';
 import 'package:vaya/core/widgets/kpi_card.dart';
 // Gene - Dec, 6, 2026: wrap admin setup and tables in NeuSurface
@@ -28,41 +30,63 @@ class _AdminShellScreenState extends ConsumerState<AdminShellScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final client = ref.watch(supabaseClientProvider);
-    if (client == null) {
+    // Gene - Dec, 23, 2026: honor test auth override and block non-admin accounts
+    final authOverride = ref.watch(adminAuthOverrideProvider);
+    final isConfigured =
+        authOverride?.isConfigured ?? (ref.watch(supabaseClientProvider) != null);
+    if (!isConfigured) {
       return const _AdminUnconfiguredView();
     }
 
-    final user = ref.watch(adminSessionProvider);
-    if (user == null) {
+    final hasUser = authOverride != null
+        ? authOverride.userId != null
+        : (ref.watch(adminSessionProvider) != null);
+    if (!hasUser) {
       return const _AdminSignInView();
     }
 
     final dashboardAsync = ref.watch(adminDashboardProvider);
+    if (dashboardAsync.hasError &&
+        dashboardAsync.error is AdminAccessDeniedException) {
+      return _AdminAccessDeniedView(
+        message: (dashboardAsync.error! as AdminAccessDeniedException).message,
+        onRetry: () => ref.read(adminDashboardProvider.notifier).refresh(),
+        onSignOut: () => ref.read(adminSessionProvider.notifier).signOut(),
+      );
+    }
+
     final unit = ref.watch(appSettingsProvider).unitSystem;
     final scheme = Theme.of(context).colorScheme;
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final isWide = constraints.maxWidth >= 760;
+        final showUnitsInBar = constraints.maxWidth >= 520;
 
         final content = dashboardAsync.when(
           loading: () => const Center(child: CircularProgressIndicator()),
           error: (err, _) => Center(
             child: Padding(
               padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('Failed to load admin data: $err'),
-                  const SizedBox(height: 12),
-                  FilledButton.icon(
-                    onPressed: () =>
-                        ref.read(adminDashboardProvider.notifier).refresh(),
-                    icon: const Icon(Icons.refresh_rounded),
-                    label: const Text('Retry'),
-                  ),
-                ],
+              child: Semantics(
+                container: true,
+                liveRegion: true,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      ErrorMapper.friendlyMessage(err),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 12),
+                    FilledButton.icon(
+                      onPressed: () =>
+                          ref.read(adminDashboardProvider.notifier).refresh(),
+                      icon: const Icon(Icons.refresh_rounded),
+                      label: const Text('Retry'),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -92,27 +116,55 @@ class _AdminShellScreenState extends ConsumerState<AdminShellScreen> {
           appBar: AppBar(
             title: const Row(
               children: [
-                VayaLogoMark(size: 28, borderRadius: 7),
+                VayaLogoMark(
+                  size: 28,
+                  borderRadius: 7,
+                  excludeFromSemantics: true,
+                ),
                 SizedBox(width: 10),
-                Text('VAYA ADMIN'),
+                Flexible(
+                  child: Text(
+                    'VAYA ADMIN',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
               ],
             ),
             actions: [
-              SegmentedButton<UnitSystem>(
-                showSelectedIcon: false,
-                style: SegmentedButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
+              // Gene - Dec, 23, 2026: drop compact density and move unit toggle on narrow widths
+              if (showUnitsInBar) ...[
+                SegmentedButton<UnitSystem>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(value: UnitSystem.metric, label: Text('km/h')),
+                    ButtonSegment(value: UnitSystem.imperial, label: Text('mph')),
+                  ],
+                  selected: {unit},
+                  onSelectionChanged: (set) => ref
+                      .read(appSettingsProvider.notifier)
+                      .setUnitSystem(set.first),
                 ),
-                segments: const [
-                  ButtonSegment(value: UnitSystem.metric, label: Text('km/h')),
-                  ButtonSegment(value: UnitSystem.imperial, label: Text('mph')),
-                ],
-                selected: {unit},
-                onSelectionChanged: (set) => ref
-                    .read(appSettingsProvider.notifier)
-                    .setUnitSystem(set.first),
-              ),
-              const SizedBox(width: 8),
+                const SizedBox(width: 8),
+              ] else
+                IconButton(
+                  tooltip: unit == UnitSystem.metric
+                      ? 'Switch units to mph'
+                      : 'Switch units to km/h',
+                  onPressed: () => ref
+                      .read(appSettingsProvider.notifier)
+                      .setUnitSystem(
+                        unit == UnitSystem.metric
+                            ? UnitSystem.imperial
+                            : UnitSystem.metric,
+                      ),
+                  icon: Text(
+                    unit == UnitSystem.metric ? 'KM/H' : 'MPH',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
               IconButton(
                 tooltip: 'Refresh data',
                 onPressed: () =>
@@ -160,42 +212,149 @@ class _AdminShellScreenState extends ConsumerState<AdminShellScreen> {
           body: Row(
             children: [
               if (isWide)
-                NavigationRail(
-                  selectedIndex: _selectedSection,
-                  backgroundColor: scheme.surfaceContainerLow,
-                  extended: constraints.maxWidth >= 1080,
-                  onDestinationSelected: (i) =>
-                      setState(() => _selectedSection = i),
-                  destinations: const [
-                    NavigationRailDestination(
-                      icon: Icon(Icons.dashboard_outlined),
-                      selectedIcon: Icon(Icons.dashboard_rounded),
-                      label: Text('Overview'),
-                    ),
-                    NavigationRailDestination(
-                      icon: Icon(Icons.group_outlined),
-                      selectedIcon: Icon(Icons.group_rounded),
-                      label: Text('Drivers'),
-                    ),
-                    NavigationRailDestination(
-                      icon: Icon(Icons.garage_outlined),
-                      selectedIcon: Icon(Icons.garage_rounded),
-                      label: Text('Garage Fleet'),
-                    ),
-                    NavigationRailDestination(
-                      icon: Icon(Icons.route_outlined),
-                      selectedIcon: Icon(Icons.route_rounded),
-                      label: Text('Drives'),
-                    ),
-                  ],
+                FocusTraversalGroup(
+                  child: NavigationRail(
+                    selectedIndex: _selectedSection,
+                    backgroundColor: scheme.surfaceContainerLow,
+                    extended: constraints.maxWidth >= 1080,
+                    onDestinationSelected: (i) =>
+                        setState(() => _selectedSection = i),
+                    destinations: const [
+                      NavigationRailDestination(
+                        icon: Icon(Icons.dashboard_outlined),
+                        selectedIcon: Icon(Icons.dashboard_rounded),
+                        label: Text('Overview'),
+                      ),
+                      NavigationRailDestination(
+                        icon: Icon(Icons.group_outlined),
+                        selectedIcon: Icon(Icons.group_rounded),
+                        label: Text('Drivers'),
+                      ),
+                      NavigationRailDestination(
+                        icon: Icon(Icons.garage_outlined),
+                        selectedIcon: Icon(Icons.garage_rounded),
+                        label: Text('Garage Fleet'),
+                      ),
+                      NavigationRailDestination(
+                        icon: Icon(Icons.route_outlined),
+                        selectedIcon: Icon(Icons.route_rounded),
+                        label: Text('Drives'),
+                      ),
+                    ],
+                  ),
                 ),
               if (isWide)
                 VerticalDivider(width: 1, color: scheme.outlineVariant),
-              Expanded(child: content),
+              Expanded(
+                child: FocusTraversalGroup(child: content),
+              ),
             ],
           ),
         );
       },
+    );
+  }
+}
+
+class _AdminAccessDeniedView extends StatelessWidget {
+  const _AdminAccessDeniedView({
+    required this.message,
+    required this.onRetry,
+    required this.onSignOut,
+  });
+
+  final String message;
+  final VoidCallback onRetry;
+  final VoidCallback onSignOut;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final semantic = VayaSemanticColors.of(context);
+    return Scaffold(
+      // Gene - Dec, 23, 2026: allow scrolling on small screens and large text scales
+      /*
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Padding(
+      */
+      body: Center(
+        child: SingleChildScrollView(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: NeuSurface(
+                style: NeuStyle.raised,
+                borderRadius: 22,
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Row(
+                      children: [
+                        VayaLogoMark(
+                          size: 44,
+                          borderRadius: 10,
+                          excludeFromSemantics: true,
+                        ),
+                        SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            'Vaya Admin Console',
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    Semantics(
+                      container: true,
+                      liveRegion: true,
+                      child: StatusBadge(
+                        label: 'Access Denied',
+                        color: semantic.error,
+                        icon: Icons.lock_outline_rounded,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(message),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Ask a project owner to grant your profile the admin role, then sign in again or retry.',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                    ),
+                    const SizedBox(height: 18),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      children: [
+                        FilledButton.icon(
+                          onPressed: onSignOut,
+                          icon: const Icon(Icons.logout_rounded),
+                          label: const Text('Sign Out'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: onRetry,
+                          icon: const Icon(Icons.refresh_rounded),
+                          label: const Text('Retry'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -207,82 +366,94 @@ class _AdminUnconfiguredView extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
+      // Gene - Dec, 23, 2026: wrap setup card in scroll view for narrow/short displays
+      /*
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 460),
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: NeuSurface(
-              style: NeuStyle.raised,
-              borderRadius: 22,
+      */
+      body: Center(
+        child: SingleChildScrollView(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: Padding(
               padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Gene - Dec, 6, 2026: wrap title text in Expanded to prevent narrow-screen overflow
-                  /*
-                  const Row(
-                    children: [
-                      VayaLogoMark(size: 44, borderRadius: 10),
-                      SizedBox(width: 12),
-                      Text(
-                        'Vaya Admin Console',
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                  */
-                  const Row(
-                    children: [
-                      VayaLogoMark(size: 44, borderRadius: 10),
-                      SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
+              child: NeuSurface(
+                style: NeuStyle.raised,
+                borderRadius: 22,
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Gene - Dec, 6, 2026: wrap title text in Expanded to prevent narrow-screen overflow
+                    /*
+                    const Row(
+                      children: [
+                        VayaLogoMark(size: 44, borderRadius: 10),
+                        SizedBox(width: 12),
+                        Text(
                           'Vaya Admin Console',
                           style: TextStyle(
                             fontSize: 20,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  const StatusBadge(
-                    label: 'Supabase Not Configured',
-                    color: VayaColors.warning,
-                    icon: Icons.cloud_off_rounded,
-                  ),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'Launch the Web Admin Console with your Supabase environment defines:',
-                  ),
-                  const SizedBox(height: 10),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: scheme.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(10),
+                      ],
                     ),
-                    child: const SelectableText(
-                      'flutter run -d chrome --dart-define-from-file=.env.local',
-                      style: TextStyle(fontFamily: 'monospace', fontSize: 12),
-                    ),
-                  ),
-                  // Gene - Dec, 8, 2026: mention Vercel env vars in the setup card
-                  const SizedBox(height: 12),
-                  Text(
-                    'For Vercel deployments, set SUPABASE_URL and SUPABASE_ANON_KEY in Project Settings > Environment Variables.',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
+                    */
+                    const Row(
+                      children: [
+                        VayaLogoMark(
+                          size: 44,
+                          borderRadius: 10,
+                          excludeFromSemantics: true,
                         ),
-                  ),
-                ],
+                        SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            'Vaya Admin Console',
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    const StatusBadge(
+                      label: 'Supabase Not Configured',
+                      color: VayaColors.warning,
+                      icon: Icons.cloud_off_rounded,
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Launch the Web Admin Console with your Supabase environment defines:',
+                    ),
+                    const SizedBox(height: 10),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: scheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const SelectableText(
+                        'flutter run -d chrome --dart-define-from-file=.env.local',
+                        style: TextStyle(fontFamily: 'monospace', fontSize: 12),
+                      ),
+                    ),
+                    // Gene - Dec, 8, 2026: mention Vercel env vars in the setup card
+                    const SizedBox(height: 12),
+                    Text(
+                      'For Vercel deployments, set SUPABASE_URL and SUPABASE_ANON_KEY in Project Settings > Environment Variables.',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -304,7 +475,9 @@ class _AdminSignInViewState extends ConsumerState<_AdminSignInView> {
   final _emailCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
   bool _loading = false;
+  bool _obscurePassword = true;
   String? _error;
+  String? _infoMessage;
 
   @override
   void dispose() {
@@ -318,6 +491,7 @@ class _AdminSignInViewState extends ConsumerState<_AdminSignInView> {
     setState(() {
       _loading = true;
       _error = null;
+      _infoMessage = null;
     });
     try {
       await ref.read(adminSessionProvider.notifier).signIn(
@@ -325,7 +499,37 @@ class _AdminSignInViewState extends ConsumerState<_AdminSignInView> {
             password: _passCtrl.text,
           );
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      // Gene - Dec, 23, 2026: show mapped auth error instead of raw exception text
+      // if (mounted) setState(() => _error = e.toString());
+      if (mounted) setState(() => _error = ErrorMapper.friendlyMessage(e));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _forgotPassword() async {
+    final email = _emailCtrl.text.trim();
+    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
+      setState(() {
+        _error = 'Enter your email address first to reset your password.';
+        _infoMessage = null;
+      });
+      return;
+    }
+    setState(() {
+      _loading = true;
+      _error = null;
+      _infoMessage = null;
+    });
+    try {
+      await ref.read(adminSessionProvider.notifier).resetPassword(email);
+      if (mounted) {
+        setState(() {
+          _infoMessage = 'Password reset link sent to $email.';
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = ErrorMapper.friendlyMessage(e));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -335,84 +539,149 @@ class _AdminSignInViewState extends ConsumerState<_AdminSignInView> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
+      // Gene - Dec, 23, 2026: scroll sign-in card when keyboard or small screen shrinks viewport
+      /*
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),
-          child: Card(
-            margin: const EdgeInsets.all(24),
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Row(
-                      children: [
-                        VayaLogoMark(size: 44, borderRadius: 10),
-                        SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Vaya Admin Console',
-                                style: TextStyle(
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.w700,
+      */
+      body: Center(
+        child: SingleChildScrollView(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Card(
+              margin: const EdgeInsets.all(24),
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Row(
+                        children: [
+                          VayaLogoMark(
+                            size: 44,
+                            borderRadius: 10,
+                            excludeFromSemantics: true,
+                          ),
+                          SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Vaya Admin Console',
+                                  style: TextStyle(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
+                                Text('Sign in with your Supabase account'),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 18),
+                      if (_error != null) ...[
+                        Semantics(
+                          container: true,
+                          liveRegion: true,
+                          child: Card(
+                            color: scheme.errorContainer,
+                            child: Padding(
+                              padding: const EdgeInsets.all(10),
+                              child: Text(
+                                _error!,
+                                style: TextStyle(color: scheme.onErrorContainer),
                               ),
-                              Text('Sign in with your Supabase account'),
-                            ],
+                            ),
                           ),
                         ),
+                        const SizedBox(height: 12),
                       ],
-                    ),
-                    const SizedBox(height: 18),
-                    if (_error != null) ...[
-                      Card(
-                        color: scheme.errorContainer,
-                        child: Padding(
-                          padding: const EdgeInsets.all(10),
-                          child: Text(
-                            _error!,
-                            style: TextStyle(color: scheme.onErrorContainer),
+                      if (_infoMessage != null) ...[
+                        Semantics(
+                          container: true,
+                          liveRegion: true,
+                          child: Card(
+                            color: scheme.primaryContainer,
+                            child: Padding(
+                              padding: const EdgeInsets.all(10),
+                              child: Text(
+                                _infoMessage!,
+                                style:
+                                    TextStyle(color: scheme.onPrimaryContainer),
+                              ),
+                            ),
                           ),
                         ),
+                        const SizedBox(height: 12),
+                      ],
+                      TextFormField(
+                        controller: _emailCtrl,
+                        autofocus: true,
+                        keyboardType: TextInputType.emailAddress,
+                        textInputAction: TextInputAction.next,
+                        autofillHints: const [AutofillHints.email],
+                        decoration: const InputDecoration(labelText: 'Email'),
+                        validator: (v) {
+                          final trimmed = v?.trim() ?? '';
+                          return RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+                                  .hasMatch(trimmed)
+                              ? null
+                              : 'Enter valid email';
+                        },
                       ),
                       const SizedBox(height: 12),
+                      TextFormField(
+                        controller: _passCtrl,
+                        obscureText: _obscurePassword,
+                        textInputAction: TextInputAction.done,
+                        autofillHints: const [AutofillHints.password],
+                        decoration: InputDecoration(
+                          labelText: 'Password',
+                          suffixIcon: IconButton(
+                            tooltip: _obscurePassword
+                                ? 'Show password'
+                                : 'Hide password',
+                            onPressed: () => setState(
+                              () => _obscurePassword = !_obscurePassword,
+                            ),
+                            icon: Icon(
+                              _obscurePassword
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
+                            ),
+                          ),
+                        ),
+                        validator: (v) =>
+                            v == null || v.length < 6 ? 'Min 6 characters' : null,
+                        onFieldSubmitted: (_) => _submit(),
+                      ),
+                      const SizedBox(height: 18),
+                      FilledButton.icon(
+                        onPressed: _loading ? null : _submit,
+                        icon: _loading
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.login_rounded),
+                        label: const Text('Sign In to Admin'),
+                      ),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: _loading ? null : _forgotPassword,
+                          child: const Text('Forgot password?'),
+                        ),
+                      ),
                     ],
-                    TextFormField(
-                      controller: _emailCtrl,
-                      keyboardType: TextInputType.emailAddress,
-                      decoration: const InputDecoration(labelText: 'Email'),
-                      validator: (v) => v == null || !v.contains('@')
-                          ? 'Enter valid email'
-                          : null,
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _passCtrl,
-                      obscureText: true,
-                      decoration: const InputDecoration(labelText: 'Password'),
-                      validator: (v) =>
-                          v == null || v.length < 6 ? 'Min 6 characters' : null,
-                      onFieldSubmitted: (_) => _submit(),
-                    ),
-                    const SizedBox(height: 18),
-                    FilledButton.icon(
-                      onPressed: _loading ? null : _submit,
-                      icon: _loading
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.login_rounded),
-                      label: const Text('Sign In to Admin'),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -432,6 +701,7 @@ class _AdminOverviewPane extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final semantic = VayaSemanticColors.of(context);
     final recentDrives = data.drives.take(8).toList();
 
     return ListView(
@@ -471,7 +741,9 @@ class _AdminOverviewPane extends StatelessWidget {
                 value: data.totalDrives.toString(),
                 unit: '${data.publicDrivesCount} public',
                 icon: Icons.route_rounded,
-                accentColor: VayaColors.success,
+                // Gene - Dec, 23, 2026: use theme-aware semantic colors for light contrast
+                // accentColor: VayaColors.success,
+                accentColor: semantic.success,
               ),
             ),
             SizedBox(
@@ -503,7 +775,8 @@ class _AdminOverviewPane extends StatelessWidget {
                     ? UnitsFormatter.speedUnit(unit)
                     : null,
                 icon: Icons.bolt_rounded,
-                accentColor: VayaColors.speedPeak,
+                // accentColor: VayaColors.speedPeak,
+                accentColor: semantic.peak,
               ),
             ),
           ],
@@ -555,7 +828,8 @@ class _AdminOverviewPane extends StatelessWidget {
   }
 }
 
-class _AdminDriversPane extends StatelessWidget {
+// Gene - Dec, 23, 2026: keep search controller in sync when clearing driver filter
+class _AdminDriversPane extends StatefulWidget {
   const _AdminDriversPane({
     required this.drivers,
     required this.search,
@@ -567,11 +841,41 @@ class _AdminDriversPane extends StatelessWidget {
   final ValueChanged<String> onSearchChanged;
 
   @override
+  State<_AdminDriversPane> createState() => _AdminDriversPaneState();
+}
+
+class _AdminDriversPaneState extends State<_AdminDriversPane> {
+  late final TextEditingController _searchCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _searchCtrl = TextEditingController(text: widget.search);
+  }
+
+  @override
+  void didUpdateWidget(covariant _AdminDriversPane oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.search != _searchCtrl.text) {
+      _searchCtrl.value = TextEditingValue(
+        text: widget.search,
+        selection: TextSelection.collapsed(offset: widget.search.length),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final q = search.trim().toLowerCase();
+    final q = widget.search.trim().toLowerCase();
     final filtered = q.isEmpty
-        ? drivers
-        : drivers
+        ? widget.drivers
+        : widget.drivers
             .where(
               (d) =>
                   d.displayName.toLowerCase().contains(q) ||
@@ -582,23 +886,41 @@ class _AdminDriversPane extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
-        Row(
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          runSpacing: 10,
           children: [
-            Expanded(
-              child: Text(
-                'Drivers (${filtered.length})',
-                style: Theme.of(context).textTheme.headlineSmall,
-              ),
+            Text(
+              'Drivers (${filtered.length})',
+              style: Theme.of(context).textTheme.headlineSmall,
             ),
-            SizedBox(
-              width: 260,
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 280),
               child: TextField(
-                decoration: const InputDecoration(
-                  prefixIcon: Icon(Icons.search_rounded),
+                controller: _searchCtrl,
+                textInputAction: TextInputAction.search,
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.search_rounded),
                   hintText: 'Filter by name or @handle',
                   isDense: true,
+                  suffixIconConstraints: const BoxConstraints(
+                    minWidth: 48,
+                    minHeight: 48,
+                  ),
+                  suffixIcon: widget.search.isNotEmpty
+                      ? IconButton(
+                          tooltip: 'Clear driver filter',
+                          onPressed: () {
+                            _searchCtrl.clear();
+                            widget.onSearchChanged('');
+                          },
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                        )
+                      : null,
                 ),
-                onChanged: onSearchChanged,
+                onChanged: widget.onSearchChanged,
               ),
             ),
           ],
@@ -803,6 +1125,59 @@ class _AdminDrivesPane extends StatelessWidget {
   }
 }
 
+// Gene - Dec, 23, 2026: show horizontal scrollbar on wide admin tables
+class _TableCard extends StatefulWidget {
+  const _TableCard({
+    required this.child,
+    required this.emptyLabel,
+    required this.isEmpty,
+  });
+
+  final Widget child;
+  final String emptyLabel;
+  final bool isEmpty;
+
+  @override
+  State<_TableCard> createState() => _TableCardState();
+}
+
+class _TableCardState extends State<_TableCard> {
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return NeuSurface(
+      style: NeuStyle.raised,
+      borderRadius: 18,
+      child: widget.isEmpty
+          ? Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                widget.emptyLabel,
+                style: TextStyle(color: scheme.onSurfaceVariant),
+              ),
+            )
+          : Scrollbar(
+              controller: _scrollController,
+              thumbVisibility: true,
+              child: SingleChildScrollView(
+                controller: _scrollController,
+                scrollDirection: Axis.horizontal,
+                child: widget.child,
+              ),
+            ),
+    );
+  }
+}
+
+/*
 class _TableCard extends StatelessWidget {
   const _TableCard({
     required this.child,
@@ -835,3 +1210,4 @@ class _TableCard extends StatelessWidget {
     );
   }
 }
+*/

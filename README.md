@@ -111,14 +111,22 @@ flutter run
 
 ### 3. Enable Supabase Cloud Sync (Optional)
 
-1. Apply [`supabase/migrations/0001_initial_schema.sql`](supabase/migrations/0001_initial_schema.sql) to your Supabase project (see [`supabase/README.md`](supabase/README.md)).
-2. Pass your project URL and public anon key via `--dart-define` (never commit real keys):
+1. Apply [`supabase/migrations/0001_initial_schema.sql`](supabase/migrations/0001_initial_schema.sql) and [`supabase/migrations/0002_production_hardening.sql`](supabase/migrations/0002_production_hardening.sql) to your Supabase project (see [`supabase/README.md`](supabase/README.md)).
+2. Grant an admin role in the Supabase SQL Editor for Web Admin Console access:
+
+```sql
+update public.profiles set role = 'admin' where id = '<user-uuid>';
+```
+
+3. Pass your project URL and public anon key via `--dart-define` (never commit real keys):
 
 ```bash
 flutter run \
   --dart-define=SUPABASE_URL=https://your-project-ref.supabase.co \
   --dart-define=SUPABASE_ANON_KEY=your-public-anon-key
 ```
+
+You can also override the default OpenStreetMap tile endpoint for production builds with `--dart-define=TILE_URL_TEMPLATE=https://tiles.example.com/{z}/{x}/{y}.png` and `--dart-define=TILE_ATTRIBUTION="..."`.
 
 ### 4. Run the Web Admin Console
 
@@ -145,8 +153,11 @@ flutter run -d chrome --dart-define-from-file=.env.local
 bash scripts/vercel_install.sh && bash scripts/vercel_build.sh
 ```
 
-### iOS Signing Note
-When running on a physical iOS device, open `ios/Runner.xcworkspace` in Xcode and select your personal Apple Development Team locally under **Runner → Signing & Capabilities** (do not commit personal Team IDs to source control).
+### iOS Signing & Privacy Note
+When running on a physical iOS device, open `ios/Runner.xcworkspace` in Xcode and select your personal Apple Development Team locally under **Runner → Signing & Capabilities** (do not commit personal Team IDs to source control). App Store privacy declarations live in `ios/Runner/PrivacyInfo.xcprivacy`.
+
+### Android Release Signing
+Release builds enable R8 shrinking and read signing credentials from a gitignored `android/key.properties` file (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) or environment variables (`VAYA_KEYSTORE_PATH`, `VAYA_KEYSTORE_PASSWORD`, `VAYA_KEY_ALIAS`, `VAYA_KEY_PASSWORD`). Local builds without those values fall back to the debug keystore.
 
 ---
 

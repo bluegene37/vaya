@@ -71,6 +71,78 @@ class KpiCard extends StatelessWidget {
               ],
             ),
     */
+    // Gene - Dec, 23, 2026: wrap unit in Flexible, allow 2-line label, and merge semantics
+    return MergeSemantics(
+      child: NeuSurface(
+        style: NeuStyle.raised,
+        borderRadius: 18,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                NeuSurface(
+                  style: NeuStyle.inset,
+                  borderRadius: 10,
+                  padding: const EdgeInsets.all(6),
+                  child: Icon(icon, size: 16, color: color),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: textTheme.labelMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                ?trailing,
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Flexible(
+                  child: Text(
+                    value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: VayaTypography.tabularStyle(
+                      textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.4,
+                      ),
+                    ),
+                  ),
+                ),
+                if (unit != null && unit!.isNotEmpty) ...[
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      unit!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.labelSmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+    /*
     return NeuSurface(
       style: NeuStyle.raised,
       borderRadius: 18,
@@ -135,5 +207,6 @@ class KpiCard extends StatelessWidget {
         ],
       ),
     );
+    */
   }
 }

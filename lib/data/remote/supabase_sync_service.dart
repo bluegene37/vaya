@@ -23,6 +23,29 @@ class SupabaseSyncService {
     }, onConflict: 'id');
   }
 
+  // Gene - Dec, 23, 2026: pull profile row from Supabase for cross-device sync
+  Future<DriverProfile?> pullProfile(String userId) async {
+    final json = await _client
+        .from('profiles')
+        .select()
+        .eq('id', userId)
+        .maybeSingle();
+    if (json == null) return null;
+    return DriverProfile(
+      id: json['id'] as String,
+      username: json['username'] as String? ?? 'driver',
+      displayName: json['display_name'] as String? ?? 'Driver',
+      avatarUrl: json['avatar_url'] as String?,
+      bio: json['bio'] as String?,
+      preferredUnit: UnitSystem.fromKey(json['preferred_unit'] as String?),
+      isGuest: false,
+      createdAt: DateTime.parse(json['created_at'] as String).toUtc(),
+      updatedAt: DateTime.parse(json['updated_at'] as String).toUtc(),
+    );
+  }
+
+  // Gene - Dec, 23, 2026: include basename in path so replaced photos get a fresh URL
+  /*
   Future<String?> uploadVehiclePhoto(Vehicle vehicle) async {
     final localPath = vehicle.photoPath;
     if (localPath == null || localPath.isEmpty) return vehicle.photoUrl;
@@ -37,6 +60,26 @@ class SupabaseSyncService {
         ? p.extension(localPath)
         : '.jpg';
     final storagePath = '${vehicle.userId}/${vehicle.id}$ext';
+    await _client.storage.from('vehicle-photos').upload(
+          storagePath,
+          file,
+          fileOptions: const FileOptions(upsert: true),
+        );
+    return _client.storage.from('vehicle-photos').getPublicUrl(storagePath);
+  }
+  */
+  Future<String?> uploadVehiclePhoto(Vehicle vehicle) async {
+    final localPath = vehicle.photoPath;
+    if (localPath == null || localPath.isEmpty) return vehicle.photoUrl;
+    if (vehicle.photoUrl != null && vehicle.photoUrl!.isNotEmpty) {
+      return vehicle.photoUrl;
+    }
+
+    final file = File(localPath);
+    if (!await file.exists()) return vehicle.photoUrl;
+
+    final baseName = p.basename(localPath);
+    final storagePath = '${vehicle.userId}/${vehicle.id}_$baseName';
     await _client.storage.from('vehicle-photos').upload(
           storagePath,
           file,
@@ -67,6 +110,8 @@ class SupabaseSyncService {
     }, onConflict: 'id');
   }
 
+  // Gene - Dec, 23, 2026: match drive photo uploads by filename instead of index
+  /*
   Future<List<String>> uploadDrivePhotos(DriveRecord drive) async {
     final urls = List<String>.from(drive.photoUrls);
     for (var i = 0; i < drive.photoPaths.length; i++) {
@@ -86,6 +131,52 @@ class SupabaseSyncService {
       urls.add(_client.storage.from('drive-photos').getPublicUrl(storagePath));
     }
     return urls;
+  }
+  */
+  Future<List<String>> uploadDrivePhotos(DriveRecord drive) async {
+    final existingByName = <String, String>{};
+    final result = <String>[];
+    final seenUrls = <String>{};
+
+    for (final url in drive.photoUrls) {
+      if (url.isEmpty) continue;
+      final name = p.basename(Uri.tryParse(url)?.path ?? url);
+      existingByName[name] = url;
+    }
+
+    final localNames = <String>{};
+    for (final path in drive.photoPaths) {
+      final name = p.basename(path);
+      localNames.add(name);
+      final existingUrl = existingByName[name];
+      if (existingUrl != null) {
+        if (seenUrls.add(existingUrl)) result.add(existingUrl);
+        continue;
+      }
+
+      final file = File(path);
+      if (!await file.exists()) continue;
+
+      final storagePath = '${drive.userId}/${drive.id}/$name';
+      await _client.storage.from('drive-photos').upload(
+            storagePath,
+            file,
+            fileOptions: const FileOptions(upsert: true),
+          );
+      final uploadedUrl =
+          _client.storage.from('drive-photos').getPublicUrl(storagePath);
+      if (seenUrls.add(uploadedUrl)) result.add(uploadedUrl);
+    }
+
+    // Keep remote-only URLs that originated from another device.
+    for (final url in drive.photoUrls) {
+      if (url.isEmpty) continue;
+      final name = p.basename(Uri.tryParse(url)?.path ?? url);
+      if (!localNames.contains(name) && seenUrls.add(url)) {
+        result.add(url);
+      }
+    }
+    return result;
   }
 
   Future<void> upsertDrive(DriveRecord drive, {List<String>? photoUrls}) async {

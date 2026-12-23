@@ -1,0 +1,34 @@
+# Gene - Dec, 23, 2026: CI checks for analyze, tests, and web admin build
+name: Vaya CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Static analysis
+        run: dart analyze --fatal-infos
+
+      - name: Run unit and widget tests
+        run: flutter test
+
+      - name: Build web admin console
+        env:
+          ALLOW_UNCONFIGURED_SUPABASE: '1'
+        run: bash scripts/vercel_build.sh

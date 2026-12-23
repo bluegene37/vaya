@@ -38,6 +38,33 @@ class VehicleCoverBanner extends StatelessWidget {
         vehicle.photoUrl != null && vehicle.photoUrl!.isNotEmpty;
 
     Widget backdrop;
+    // Gene - Dec, 23, 2026: show placeholder while remote vehicle photo loads and exclude decorative icon semantics
+    if (hasLocalPhoto) {
+      backdrop = Image.file(
+        File(vehicle.photoPath!),
+        fit: BoxFit.cover,
+        width: double.infinity,
+        height: height,
+        semanticLabel: '${vehicle.displayName} cover photo',
+      );
+    } else if (hasRemotePhoto) {
+      backdrop = Image.network(
+        vehicle.photoUrl!,
+        fit: BoxFit.cover,
+        width: double.infinity,
+        height: height,
+        semanticLabel: '${vehicle.displayName} cover photo',
+        loadingBuilder: (context, child, progress) {
+          if (progress == null) return child;
+          return _stylizedBadge(accent, scheme);
+        },
+        errorBuilder: (_, _, _) => _stylizedBadge(accent, scheme),
+      );
+    } else {
+      backdrop = _stylizedBadge(accent, scheme);
+    }
+
+    /*
     if (hasLocalPhoto) {
       backdrop = Image.file(
         File(vehicle.photoPath!),
@@ -58,6 +85,7 @@ class VehicleCoverBanner extends StatelessWidget {
     } else {
       backdrop = _stylizedBadge(accent, scheme);
     }
+    */
 
     return ClipRRect(
       borderRadius: borderRadius,
@@ -89,27 +117,30 @@ class VehicleCoverBanner extends StatelessWidget {
   }
 
   Widget _stylizedBadge(Color accent, ColorScheme scheme) {
-    return Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            accent.withValues(alpha: 0.28),
-            scheme.surfaceContainerHighest,
-            scheme.surfaceContainerLow,
-          ],
-        ),
-      ),
-      child: Center(
-        child: Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            color: accent.withValues(alpha: 0.16),
-            shape: BoxShape.circle,
-            border: Border.all(color: accent.withValues(alpha: 0.45), width: 1.5),
+    return ExcludeSemantics(
+      child: Container(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              accent.withValues(alpha: 0.28),
+              scheme.surfaceContainerHighest,
+              scheme.surfaceContainerLow,
+            ],
           ),
-          child: Icon(vehicle.type.icon, size: 42, color: accent),
+        ),
+        child: Center(
+          child: Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: 0.16),
+              shape: BoxShape.circle,
+              border:
+                  Border.all(color: accent.withValues(alpha: 0.45), width: 1.5),
+            ),
+            child: Icon(vehicle.type.icon, size: 42, color: accent),
+          ),
         ),
       ),
     );

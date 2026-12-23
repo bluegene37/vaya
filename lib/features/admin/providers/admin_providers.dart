@@ -157,6 +157,110 @@ class AdminOverviewData {
   }
 }
 
+// Gene - Dec, 23, 2026: enforce admin role check and add testable overrides
+enum AdminAccessStatus {
+  unconfigured,
+  unauthenticated,
+  verifying,
+  authorized,
+  denied,
+}
+
+class AdminAccessDeniedException implements Exception {
+  const AdminAccessDeniedException([
+    this.message =
+        'Admin privileges are required to use the Vaya Admin Console.',
+  ]);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+@immutable
+class AdminAuthSnapshot {
+  const AdminAuthSnapshot({
+    required this.isConfigured,
+    this.userId,
+    this.isAdmin,
+  });
+
+  final bool isConfigured;
+  final String? userId;
+  final bool? isAdmin;
+}
+
+/// Optional test override so widget tests can exercise unauth, denied, and
+/// authorized states without a live Supabase instance.
+final adminAuthOverrideProvider = Provider<AdminAuthSnapshot?>((ref) => null);
+
+typedef AdminOverviewLoader = Future<AdminOverviewData> Function(
+  SupabaseClient client,
+  User user,
+);
+
+final adminOverviewLoaderProvider = Provider<AdminOverviewLoader>(
+  (ref) => _defaultLoadAdminOverview,
+);
+
+Future<AdminOverviewData> _defaultLoadAdminOverview(
+  SupabaseClient client,
+  User user,
+) async {
+  final roleRow = await client
+      .from('profiles')
+      .select('role')
+      .eq('id', user.id)
+      .maybeSingle();
+  if (roleRow?['role'] != 'admin') {
+    throw const AdminAccessDeniedException();
+  }
+
+  final results = await Future.wait<List<dynamic>>([
+    client
+        .from('profiles')
+        .select('id, username, display_name, preferred_unit, created_at')
+        .order('created_at', ascending: false)
+        .limit(200),
+    client
+        .from('vehicles')
+        .select(
+          'id, user_id, type, nickname, make, model, year, engine_spec, horsepower, is_primary, deleted_at',
+        )
+        .isFilter('deleted_at', null)
+        .order('created_at', ascending: false)
+        .limit(200),
+    client
+        .from('drives')
+        .select(
+          'id, user_id, title, mode, visibility, started_at, distance_m, duration_sec, max_speed_mps, avg_speed_mps, deleted_at',
+        )
+        .isFilter('deleted_at', null)
+        .order('started_at', ascending: false)
+        .limit(200),
+  ]);
+
+  final drivers = results[0]
+      .whereType<Map<String, dynamic>>()
+      .map(AdminDriverItem.fromJson)
+      .toList();
+  final vehicles = results[1]
+      .whereType<Map<String, dynamic>>()
+      .map(AdminVehicleItem.fromJson)
+      .toList();
+  final drives = results[2]
+      .whereType<Map<String, dynamic>>()
+      .map(AdminDriveItem.fromJson)
+      .toList();
+
+  return AdminOverviewData(
+    drivers: drivers,
+    vehicles: vehicles,
+    drives: drives,
+  );
+}
+
 class AdminSessionNotifier extends Notifier<User?> {
   StreamSubscription<AuthState>? _sub;
 
@@ -188,6 +292,14 @@ class AdminSessionNotifier extends Notifier<User?> {
     );
   }
 
+  Future<void> resetPassword(String email) async {
+    final client = ref.read(supabaseClientProvider);
+    if (client == null) {
+      throw StateError('Supabase is not configured in this build.');
+    }
+    await client.auth.resetPasswordForEmail(email.trim());
+  }
+
   Future<void> signOut() async {
     await ref.read(supabaseClientProvider)?.auth.signOut();
   }
@@ -199,21 +311,46 @@ final adminSessionProvider =
 class AdminDashboardNotifier extends AsyncNotifier<AdminOverviewData> {
   @override
   Future<AdminOverviewData> build() async {
+    final override = ref.watch(adminAuthOverrideProvider);
+    if (override != null) {
+      if (!override.isConfigured || override.userId == null) {
+        return const AdminOverviewData();
+      }
+      if (override.isAdmin != true) {
+        throw const AdminAccessDeniedException();
+      }
+      return const AdminOverviewData();
+    }
+
     final client = ref.watch(supabaseClientProvider);
     final user = ref.watch(adminSessionProvider);
     if (client == null || user == null) {
       return const AdminOverviewData();
     }
-    return _fetch(client);
+    final loader = ref.read(adminOverviewLoaderProvider);
+    return loader(client, user);
   }
 
   Future<void> refresh() async {
+    final override = ref.read(adminAuthOverrideProvider);
+    if (override != null) {
+      if (override.isAdmin == false) {
+        state = AsyncError(
+          const AdminAccessDeniedException(),
+          StackTrace.current,
+        );
+      }
+      return;
+    }
     final client = ref.read(supabaseClientProvider);
-    if (client == null) return;
+    final user = ref.read(adminSessionProvider);
+    if (client == null || user == null) return;
+    final loader = ref.read(adminOverviewLoaderProvider);
     state = const AsyncLoading();
-    state = await AsyncValue.guard(() => _fetch(client));
+    state = await AsyncValue.guard(() => loader(client, user));
   }
 
+  /*
   Future<AdminOverviewData> _fetch(SupabaseClient client) async {
     final results = await Future.wait<List<dynamic>>([
       client
@@ -258,6 +395,7 @@ class AdminDashboardNotifier extends AsyncNotifier<AdminOverviewData> {
       drives: drives,
     );
   }
+  */
 }
 
 final adminDashboardProvider =

@@ -10,6 +10,7 @@ import 'package:vaya/data/services/location_tracker_service.dart';
 import 'package:vaya/domain/models/drive.dart';
 import 'package:vaya/domain/models/driver_profile.dart';
 import 'package:vaya/domain/models/enums.dart';
+import 'package:vaya/domain/models/vehicle.dart';
 import 'package:vaya/features/recorder/providers/recorder_notifier.dart';
 
 class _ErrorThenOkTracker implements LocationTrackerService {
@@ -70,6 +71,9 @@ class _ErrorThenOkTracker implements LocationTrackerService {
 
   @override
   Future<void> openAppSettings() async {}
+
+  @override
+  Future<void> dispose() async {}
 }
 
 void main() {
@@ -255,5 +259,67 @@ void main() {
     expect(recovered.maxSpeedMps, closeTo(28.0, 0.1));
     expect(recovered.elevationGainM, closeTo(30.0, 0.1));
     expect(recovered.maxAltitudeM, closeTo(530.0, 0.1));
+  });
+
+  // Gene - Dec, 23, 2026: verify garage updates do not reset active recordings and double-start is ignored
+  test('updating primary vehicle while recording keeps session alive and flushCheckpointNow saves points', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final db = AppDatabase(NativeDatabase.memory());
+
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        appDatabaseProvider.overrideWithValue(db),
+        locationTrackerFactoryProvider.overrideWithValue(
+          (_) => SimulatedDriveTrackerService(
+            tickInterval: const Duration(milliseconds: 20),
+            pointCount: 40,
+          ),
+        ),
+      ],
+    );
+    addTearDown(() async {
+      container.dispose();
+      await db.close();
+    });
+
+    final notifier = container.read(recorderProvider.notifier);
+    await Future.wait([
+      notifier.startRecording(simulated: true),
+      notifier.startRecording(simulated: true),
+    ]);
+    final activeId = container.read(recorderProvider).activeDriveId;
+    expect(activeId, isNotNull);
+
+    await Future<void>.delayed(const Duration(milliseconds: 90));
+    final now = DateTime.now().toUtc();
+    await db.vehiclesDao.upsertVehicle(
+      Vehicle(
+        id: 'v_sync_update',
+        userId: DriverProfile.guestId,
+        type: VehicleType.car,
+        nickname: 'Updated Primary',
+        make: 'Honda',
+        model: 'S2000',
+        colorHex: '#10D9A3',
+        isPrimary: true,
+        createdAt: now,
+        updatedAt: now,
+      ),
+      queueSync: false,
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+
+    final afterGarageChange = container.read(recorderProvider);
+    expect(afterGarageChange.status, RecorderStatus.recording);
+    expect(afterGarageChange.activeDriveId, activeId);
+    expect(afterGarageChange.livePoints, isNotEmpty);
+
+    await notifier.flushCheckpointNow();
+    final persisted = await db.routePointsDao.getForDrive(activeId!);
+    expect(persisted, isNotEmpty);
+
+    await notifier.discardActive();
   });
 }

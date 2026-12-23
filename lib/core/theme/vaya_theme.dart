@@ -4,10 +4,16 @@ import 'package:google_fonts/google_fonts.dart';
 
 abstract final class VayaColors {
   // Primary brand & accent palette (original Vaya identity, zero Strava orange)
+  // Gene - Dec, 23, 2026: darken light-mode brand colors to pass 4.5:1 text contrast
   static const Color electricEmerald = Color(0xFF10D9A3);
+  /*
   static const Color deepEmerald = Color(0xFF0A9B76);
   static const Color electricCobalt = Color(0xFF5B8CFF);
   static const Color deepCobalt = Color(0xFF3562DC);
+  */
+  static const Color deepEmerald = Color(0xFF066E53);
+  static const Color electricCobalt = Color(0xFF5B8CFF);
+  static const Color deepCobalt = Color(0xFF2851C4);
   static const Color solarGold = Color(0xFFF6C445);
   static const Color redlineRose = Color(0xFFFF3B7F);
 
@@ -126,6 +132,82 @@ class VayaNeuTheme extends ThemeExtension<VayaNeuTheme> {
   }
 }
 
+// Gene - Dec, 23, 2026: brightness-aware semantic text colors with >= 4.5:1 contrast
+@immutable
+class VayaSemanticColors extends ThemeExtension<VayaSemanticColors> {
+  const VayaSemanticColors({
+    required this.emerald,
+    required this.cobalt,
+    required this.warning,
+    required this.peak,
+    required this.success,
+    required this.error,
+  });
+
+  final Color emerald;
+  final Color cobalt;
+  final Color warning;
+  final Color peak;
+  final Color success;
+  final Color error;
+
+  static const dark = VayaSemanticColors(
+    emerald: Color(0xFF10D9A3),
+    cobalt: Color(0xFF7BA4FF),
+    warning: Color(0xFFF6C445),
+    peak: Color(0xFFFF669B),
+    success: Color(0xFF10D9A3),
+    error: Color(0xFFFF669B),
+  );
+
+  static const light = VayaSemanticColors(
+    emerald: Color(0xFF066E53),
+    cobalt: Color(0xFF244EC2),
+    warning: Color(0xFF8A5700),
+    peak: Color(0xFFB5124C),
+    success: Color(0xFF066E53),
+    error: Color(0xFFB5124C),
+  );
+
+  static VayaSemanticColors of(BuildContext context) {
+    final ext = Theme.of(context).extension<VayaSemanticColors>();
+    if (ext != null) return ext;
+    return Theme.of(context).brightness == Brightness.dark ? dark : light;
+  }
+
+  @override
+  VayaSemanticColors copyWith({
+    Color? emerald,
+    Color? cobalt,
+    Color? warning,
+    Color? peak,
+    Color? success,
+    Color? error,
+  }) {
+    return VayaSemanticColors(
+      emerald: emerald ?? this.emerald,
+      cobalt: cobalt ?? this.cobalt,
+      warning: warning ?? this.warning,
+      peak: peak ?? this.peak,
+      success: success ?? this.success,
+      error: error ?? this.error,
+    );
+  }
+
+  @override
+  VayaSemanticColors lerp(ThemeExtension<VayaSemanticColors>? other, double t) {
+    if (other is! VayaSemanticColors) return this;
+    return VayaSemanticColors(
+      emerald: Color.lerp(emerald, other.emerald, t)!,
+      cobalt: Color.lerp(cobalt, other.cobalt, t)!,
+      warning: Color.lerp(warning, other.warning, t)!,
+      peak: Color.lerp(peak, other.peak, t)!,
+      success: Color.lerp(success, other.success, t)!,
+      error: Color.lerp(error, other.error, t)!,
+    );
+  }
+}
+
 abstract final class VayaTypography {
   static TextStyle tabularStyle(TextStyle? base) {
     final style = base ?? const TextStyle();
@@ -159,6 +241,7 @@ abstract final class VayaTypography {
 
 abstract final class VayaTheme {
   static ThemeData get dark {
+    // Gene - Dec, 23, 2026: tighten onSecondary, onError, and outline contrast
     const scheme = ColorScheme(
       brightness: Brightness.dark,
       primary: VayaColors.electricEmerald,
@@ -166,13 +249,15 @@ abstract final class VayaTheme {
       primaryContainer: Color(0xFF0B3C2F),
       onPrimaryContainer: Color(0xFFB7FCE7),
       secondary: VayaColors.electricCobalt,
-      onSecondary: Colors.white,
+      // onSecondary: Colors.white,
+      onSecondary: Color(0xFF061638),
       secondaryContainer: Color(0xFF1B2B4B),
       onSecondaryContainer: Color(0xFFD6E2FF),
       tertiary: VayaColors.solarGold,
       onTertiary: Color(0xFF281E00),
       error: VayaColors.redlineRose,
-      onError: Colors.white,
+      // onError: Colors.white,
+      onError: Color(0xFF1F020D),
       errorContainer: Color(0xFF4B1228),
       onErrorContainer: Color(0xFFFFD6E3),
       surface: VayaColors.darkCanvas,
@@ -183,14 +268,17 @@ abstract final class VayaTheme {
       surfaceContainer: VayaColors.darkSurface,
       surfaceContainerHigh: VayaColors.darkSurfaceHigh,
       surfaceContainerHighest: VayaColors.darkSurfaceHighest,
-      outline: Color(0xFF475468),
-      outlineVariant: VayaColors.darkOutline,
+      // outline: Color(0xFF475468),
+      // outlineVariant: VayaColors.darkOutline,
+      outline: Color(0xFF6B7B93),
+      outlineVariant: Color(0xFF5E6D85),
     );
 
-    return _buildTheme(scheme, VayaNeuTheme.dark);
+    return _buildTheme(scheme, VayaNeuTheme.dark, VayaSemanticColors.dark);
   }
 
   static ThemeData get light {
+    // Gene - Dec, 23, 2026: tighten light tertiary, error, and outline contrast
     const scheme = ColorScheme(
       brightness: Brightness.light,
       primary: VayaColors.deepEmerald,
@@ -201,9 +289,11 @@ abstract final class VayaTheme {
       onSecondary: Colors.white,
       secondaryContainer: Color(0xFFDCE6FF),
       onSecondaryContainer: Color(0xFF0F2157),
-      tertiary: Color(0xFFB47800),
+      // tertiary: Color(0xFFB47800),
+      tertiary: Color(0xFF8A5700),
       onTertiary: Colors.white,
-      error: Color(0xFFD41E5D),
+      // error: Color(0xFFD41E5D),
+      error: Color(0xFFB8144E),
       onError: Colors.white,
       errorContainer: Color(0xFFFFD8E4),
       onErrorContainer: Color(0xFF4E0821),
@@ -215,19 +305,25 @@ abstract final class VayaTheme {
       surfaceContainer: VayaColors.lightSurface,
       surfaceContainerHigh: VayaColors.lightSurfaceHigh,
       surfaceContainerHighest: VayaColors.lightInset,
-      outline: Color(0xFF7B8A9E),
-      outlineVariant: VayaColors.lightOutline,
+      // outline: Color(0xFF7B8A9E),
+      // outlineVariant: VayaColors.lightOutline,
+      outline: Color(0xFF66758A),
+      outlineVariant: Color(0xFF707F94),
     );
 
-    return _buildTheme(scheme, VayaNeuTheme.light);
+    return _buildTheme(scheme, VayaNeuTheme.light, VayaSemanticColors.light);
   }
 
-  static ThemeData _buildTheme(ColorScheme scheme, VayaNeuTheme neu) {
+  static ThemeData _buildTheme(
+    ColorScheme scheme,
+    VayaNeuTheme neu,
+    VayaSemanticColors semantic,
+  ) {
     final base = ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
       scaffoldBackgroundColor: scheme.surface,
-      extensions: [neu],
+      extensions: [neu, semantic],
     );
 
     final textTheme =

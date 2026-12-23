@@ -73,214 +73,253 @@ class BragCardCanvas extends StatelessWidget {
       drive.movingDurationSec > 0 ? drive.movingDurationSec : drive.durationSec,
     );
 
-    return AspectRatio(
-      aspectRatio: aspectRatio.ratio,
-      child: Container(
-        // Gene - Dec, 6, 2026: use Machined Slate neumorphic card backdrop
-        decoration: BoxDecoration(
-          color: isTransparent ? Colors.transparent : VayaColors.darkCanvas,
-          borderRadius: BorderRadius.circular(isTransparent ? 0 : 24),
-          gradient: isTransparent || hasPhoto
-              ? null
-              : const LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    Color(0xFF232935),
-                    Color(0xFF171B22),
-                  ],
-                ),
-          image: hasPhoto
-              ? DecorationImage(
-                  image: FileImage(File(backgroundPhotoPath!)),
-                  fit: BoxFit.cover,
-                )
-              : null,
-        ),
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(isTransparent ? 0 : 24),
-            gradient: hasPhoto
-                ? LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Colors.black.withValues(alpha: 0.35),
-                      Colors.black.withValues(alpha: 0.88),
-                    ],
-                  )
-                : null,
-          ),
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  // Gene - Dec, 6, 2026: add Vaya logo emblem alongside VAYA header badge
-                  const VayaLogoMark(size: 24, borderRadius: 6),
-                  const SizedBox(width: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 5,
-                    ),
-                    // Gene - Dec, 6, 2026: switch Brag Card badge to Electric Emerald
-                    decoration: BoxDecoration(
-                      color: VayaColors.electricEmerald,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: const Text(
-                      'VAYA',
-                      style: TextStyle(
-                        color: Color(0xFF04241B),
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 1.4,
-                        fontSize: 12,
+    // Gene - Dec, 23, 2026: clamp text scale inside fixed-aspect export card and add summary label
+    final cardSummary =
+        'Brag card preview for ${drive.title}, ${UnitsFormatter.formatDistance(drive.distanceMeters, unit)}'
+        '${showTopSpeed ? ', peak ${UnitsFormatter.formatSpeed(drive.maxSpeedMps, unit)}' : ''}'
+        '${showVehicle && vehicle != null ? ', ${vehicle!.fullModelName}' : ''}.';
+
+    // Gene - Dec, 23, 2026: scale fixed 340px design canvas inside AspectRatio so small screens never overflow
+    final canvasWidth = 340.0;
+    final canvasHeight = canvasWidth / aspectRatio.ratio;
+
+    return Semantics(
+      container: true,
+      label: cardSummary,
+      image: true,
+      child: ExcludeSemantics(
+        child: MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 1.0,
+          child: AspectRatio(
+            aspectRatio: aspectRatio.ratio,
+            child: FittedBox(
+              fit: BoxFit.contain,
+              child: SizedBox(
+                width: canvasWidth,
+                height: canvasHeight,
+                child: Container(
+              // Gene - Dec, 6, 2026: use Machined Slate neumorphic card backdrop
+              decoration: BoxDecoration(
+                color: isTransparent ? Colors.transparent : VayaColors.darkCanvas,
+                borderRadius: BorderRadius.circular(isTransparent ? 0 : 24),
+                gradient: isTransparent || hasPhoto
+                    ? null
+                    : const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          Color(0xFF232935),
+                          Color(0xFF171B22),
+                        ],
                       ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      drive.mode.label.toUpperCase(),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white70,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 1.0,
-                        fontSize: 11,
-                      ),
-                    ),
-                  ),
-                  if (showDate)
-                    Text(
-                      dateStr,
-                      style: const TextStyle(
-                        color: Colors.white70,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                ],
+                image: hasPhoto
+                    ? DecorationImage(
+                        image: FileImage(File(backgroundPhotoPath!)),
+                        fit: BoxFit.cover,
+                      )
+                    : null,
               ),
-              const SizedBox(height: 10),
-              Text(
-                drive.title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                  height: 1.15,
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(isTransparent ? 0 : 24),
+                  gradient: hasPhoto
+                      ? LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Colors.black.withValues(alpha: 0.35),
+                            Colors.black.withValues(alpha: 0.88),
+                          ],
+                        )
+                      : null,
                 ),
-              ),
-              if (showVehicle && vehicle != null) ...[
-                const SizedBox(height: 6),
-                Row(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(
-                      vehicle!.type.icon,
-                      size: 14,
-                      // Gene - Dec, 6, 2026: use electricCobalt for vehicle label
-                      // color: VayaColors.telemetryCyan,
-                      color: VayaColors.electricCobalt,
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        vehicle!.fullModelName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: VayaColors.electricCobalt,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
+                    Row(
+                      children: [
+                        // Gene - Dec, 6, 2026: add Vaya logo emblem alongside VAYA header badge
+                        const VayaLogoMark(
+                          size: 24,
+                          borderRadius: 6,
+                          excludeFromSemantics: true,
                         ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-              Expanded(
-                child: showRoute
-                    ? Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 10),
-                        child: SizedBox.expand(
-                          child: CustomPaint(
-                            painter: RouteThumbnailPainter(
-                              samples: drive.telemetrySamples,
-                              strokeWidth: 4.0,
-                              showGrid: !isTransparent,
-                              monochromeColor:
-                                  isTransparent ? Colors.white : null,
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          // Gene - Dec, 6, 2026: switch Brag Card badge to Electric Emerald
+                          decoration: BoxDecoration(
+                            color: VayaColors.electricEmerald,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Text(
+                            'VAYA',
+                            style: TextStyle(
+                              color: Color(0xFF04241B),
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 1.4,
+                              fontSize: 12,
                             ),
                           ),
                         ),
-                      )
-                    : const SizedBox.shrink(),
-              ),
-              if (showTopSpeed) ...[
-                const Text(
-                  'PEAK SPEED',
-                  style: TextStyle(
-                    color: Colors.white60,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.2,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  UnitsFormatter.formatSpeed(drive.maxSpeedMps, unit),
-                  style: VayaTypography.tabularStyle(
-                    const TextStyle(
-                      // Gene - Dec, 6, 2026: highlight peak speed in Electric Emerald
-                      // color: VayaColors.racingOrange,
-                      color: VayaColors.electricEmerald,
-                      fontSize: 34,
-                      fontWeight: FontWeight.w900,
-                      height: 1.0,
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            drive.mode.label.toUpperCase(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 1.0,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ),
+                        if (showDate)
+                          Text(
+                            dateStr,
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                      ],
                     ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-              ],
-              Row(
-                children: [
-                  _BragStat(
-                    label: 'DISTANCE',
-                    value: UnitsFormatter.formatDistance(
-                      drive.distanceMeters,
-                      unit,
-                    ),
-                  ),
-                  _BragStat(label: 'TIME', value: durationStr),
-                  if (showAvgSpeed)
-                    _BragStat(
-                      label: 'AVG SPEED',
-                      value: UnitsFormatter.formatSpeed(
-                        drive.avgSpeedMps,
-                        unit,
+                    const SizedBox(height: 10),
+                    Text(
+                      drive.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        height: 1.15,
                       ),
                     ),
-                  if (showElevation)
-                    _BragStat(
-                      label: 'CLIMB',
-                      value: UnitsFormatter.formatAltitude(
-                        drive.elevationGainM,
-                        unit,
+                    if (showVehicle && vehicle != null) ...[
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Icon(
+                            vehicle!.type.icon,
+                            size: 14,
+                            color: VayaColors.electricCobalt,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              vehicle!.fullModelName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: VayaColors.electricCobalt,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
+                    ],
+                    Expanded(
+                      child: showRoute
+                          ? Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              child: SizedBox.expand(
+                                child: CustomPaint(
+                                  painter: RouteThumbnailPainter(
+                                    samples: drive.telemetrySamples,
+                                    strokeWidth: 4.0,
+                                    showGrid: !isTransparent,
+                                    monochromeColor:
+                                        isTransparent ? Colors.white : null,
+                                  ),
+                                ),
+                              ),
+                            )
+                          : const SizedBox.shrink(),
                     ),
-                ],
+                    if (showTopSpeed) ...[
+                      const Text(
+                        'PEAK SPEED',
+                        style: TextStyle(
+                          color: Colors.white60,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 1.2,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        UnitsFormatter.formatSpeed(drive.maxSpeedMps, unit),
+                        style: VayaTypography.tabularStyle(
+                          const TextStyle(
+                            color: VayaColors.electricEmerald,
+                            fontSize: 34,
+                            fontWeight: FontWeight.w900,
+                            height: 1.0,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    Row(
+                      children: [
+                        _BragStat(
+                          label: 'DISTANCE',
+                          value: UnitsFormatter.formatDistance(
+                            drive.distanceMeters,
+                            unit,
+                          ),
+                        ),
+                        _BragStat(label: 'TIME', value: durationStr),
+                        if (showAvgSpeed)
+                          _BragStat(
+                            label: 'AVG SPEED',
+                            value: UnitsFormatter.formatSpeed(
+                              drive.avgSpeedMps,
+                              unit,
+                            ),
+                          ),
+                        if (showElevation)
+                          _BragStat(
+                            label: 'CLIMB',
+                            value: UnitsFormatter.formatAltitude(
+                              drive.elevationGainM,
+                              unit,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
-            ],
+                ),
+              ),
+            ),
           ),
         ),
       ),
     );
+    /*
+    return AspectRatio(
+      aspectRatio: aspectRatio.ratio,
+      child: Container(
+        decoration: BoxDecoration(
+          color: isTransparent ? Colors.transparent : VayaColors.darkCanvas,
+          borderRadius: BorderRadius.circular(isTransparent ? 0 : 24),
+          ...
+        ),
+      ),
+    );
+    */
   }
 }
 

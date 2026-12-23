@@ -4,6 +4,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:vaya/core/providers/settings_providers.dart';
+// Gene - Dec, 23, 2026: keep sticker preview on dark surface and map share errors
+import 'package:vaya/core/theme/vaya_theme.dart';
+import 'package:vaya/core/utils/error_mapper.dart';
 import 'package:vaya/data/services/media_service.dart';
 import 'package:vaya/domain/models/vehicle.dart';
 import 'package:vaya/features/drives/providers/drives_providers.dart';
@@ -58,7 +61,7 @@ class _BragCardStudioScreenState extends ConsumerState<BragCardStudioScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Share failed: $e')),
+          SnackBar(content: Text(ErrorMapper.friendlyMessage(e))),
         );
       }
     } finally {
@@ -108,7 +111,9 @@ class _BragCardStudioScreenState extends ConsumerState<BragCardStudioScreen> {
                     decoration: _template == BragTemplate.transparentSticker
                         ? BoxDecoration(
                             borderRadius: BorderRadius.circular(18),
-                            color: scheme.surfaceContainerHighest,
+                            // Gene - Dec, 23, 2026: always show white sticker text over dark backdrop in light mode
+                            // color: scheme.surfaceContainerHighest,
+                            color: VayaColors.darkSurfaceHighest,
                             border: Border.all(color: scheme.outlineVariant),
                           )
                         : null,

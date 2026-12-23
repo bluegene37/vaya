@@ -189,7 +189,12 @@ class SettingsScreen extends ConsumerWidget {
           // Gene - Dec, 8, 2026: add About Vaya branding tile and dialog
           const Divider(height: 28),
           ListTile(
-            leading: const VayaLogoMark(size: 36, borderRadius: 9),
+            // Gene - Dec, 23, 2026: skip redundant logo label next to Vaya title
+            leading: const VayaLogoMark(
+              size: 36,
+              borderRadius: 9,
+              excludeFromSemantics: true,
+            ),
             title: const Text('Vaya'),
             subtitle: const Text('Driving & riding telemetry · v1.0.0'),
             trailing: const Icon(Icons.info_outline_rounded),

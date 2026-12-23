@@ -90,6 +90,11 @@ abstract class LocationTrackerService {
   Future<void> openLocationSettings() async {}
 
   Future<void> openAppSettings() async {}
+
+  // Gene - Dec, 23, 2026: close broadcast stream controllers cleanly on teardown
+  Future<void> dispose() async {
+    await stop();
+  }
 }
 
 // Gene - Dec, 20, 2026: replace GeolocatorTrackerService with TraceletTrackerService
@@ -436,6 +441,14 @@ class TraceletTrackerService implements LocationTrackerService {
       await tl.Tracelet.openAppSettings();
     } catch (_) {}
   }
+
+  @override
+  Future<void> dispose() async {
+    await stop();
+    if (!_drivingController.isClosed) {
+      await _drivingController.close();
+    }
+  }
 }
 
 /// Streams a realistic canyon run at a configurable interval so users and
@@ -567,4 +580,12 @@ class SimulatedDriveTrackerService implements LocationTrackerService {
 
   @override
   Future<void> openAppSettings() async {}
+
+  @override
+  Future<void> dispose() async {
+    await stop();
+    if (!_drivingController.isClosed) {
+      await _drivingController.close();
+    }
+  }
 }

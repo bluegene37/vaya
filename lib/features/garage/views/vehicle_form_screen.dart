@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
+// Gene - Dec, 23, 2026: map vehicle save errors to friendly SnackBar messages
+import 'package:vaya/core/utils/error_mapper.dart';
 import 'package:vaya/data/repositories/vehicle_repository.dart';
 import 'package:vaya/data/services/media_service.dart';
 import 'package:vaya/domain/models/enums.dart';
@@ -55,6 +57,8 @@ class _VehicleFormScreenState extends ConsumerState<VehicleFormScreen> {
   String _colorHex = '#10D9A3';
   bool _isPrimary = false;
   String? _photoPath;
+  // Gene - Dec, 23, 2026: allow clearing vehicle cover photo and name swatches for screen readers
+  bool _clearPhoto = false;
   List<String> _mods = [];
   bool _loadedExisting = false;
   bool _saving = false;
@@ -69,6 +73,17 @@ class _VehicleFormScreenState extends ConsumerState<VehicleFormScreen> {
     '#E2E8F0',
     '#14B8A6',
   ];
+
+  static const _swatchNames = {
+    '#10D9A3': 'Emerald',
+    '#5B8CFF': 'Cobalt',
+    '#A855F7': 'Purple',
+    '#FF3B7F': 'Rose',
+    '#F6C445': 'Gold',
+    '#38BDF8': 'Sky Blue',
+    '#E2E8F0': 'Silver',
+    '#14B8A6': 'Teal',
+  };
 
   @override
   void dispose() {
@@ -132,7 +147,10 @@ class _VehicleFormScreenState extends ConsumerState<VehicleFormScreen> {
           folder: 'vehicles',
         );
     if (path != null && mounted) {
-      setState(() => _photoPath = path);
+      setState(() {
+        _photoPath = path;
+        _clearPhoto = false;
+      });
     }
   }
 
@@ -167,10 +185,17 @@ class _VehicleFormScreenState extends ConsumerState<VehicleFormScreen> {
         horsepower: int.tryParse(_hpCtrl.text.trim()),
         mods: _mods,
         photoPath: _photoPath,
+        clearPhoto: _clearPhoto,
         isPrimary: shouldBePrimary,
       );
 
       if (mounted) context.pop();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(ErrorMapper.friendlyMessage(e))),
+        );
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -244,49 +269,78 @@ class _VehicleFormScreenState extends ConsumerState<VehicleFormScreen> {
               onSelectionChanged: (set) => setState(() => _type = set.first),
             ),
             const SizedBox(height: 16),
-            GestureDetector(
-              onTap: _pickPhoto,
-              child: Container(
-                height: 150,
-                decoration: BoxDecoration(
-                  color: scheme.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: scheme.outlineVariant),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: _photoPath != null && File(_photoPath!).existsSync()
-                    ? Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          Image.file(File(_photoPath!), fit: BoxFit.cover),
-                          Positioned(
-                            right: 10,
-                            bottom: 10,
-                            child: FilledButton.tonalIcon(
-                              onPressed: _pickPhoto,
-                              icon: const Icon(Icons.photo_camera_rounded),
-                              label: const Text('Change'),
-                            ),
-                          ),
-                        ],
-                      )
-                    : Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            Icons.add_a_photo_rounded,
-                            size: 32,
-                            color: parseVehicleColor(_colorHex),
-                          ),
-                          const SizedBox(height: 8),
-                          const Text('Add Cover Photo (optional)'),
-                        ],
-                      ),
+            // Gene - Dec, 23, 2026: support removing cover photo and avoid nested duplicate tap targets
+            Container(
+              height: 150,
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: scheme.outlineVariant),
               ),
+              clipBehavior: Clip.antiAlias,
+              child: !_clearPhoto &&
+                      _photoPath != null &&
+                      File(_photoPath!).existsSync()
+                  ? Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Image.file(
+                          File(_photoPath!),
+                          fit: BoxFit.cover,
+                          semanticLabel: 'Selected vehicle cover photo',
+                        ),
+                        Positioned(
+                          right: 10,
+                          bottom: 10,
+                          child: Wrap(
+                            spacing: 8,
+                            children: [
+                              FilledButton.tonalIcon(
+                                onPressed: () => setState(() {
+                                  _photoPath = null;
+                                  _clearPhoto = true;
+                                }),
+                                icon: const Icon(Icons.delete_outline_rounded),
+                                label: const Text('Remove'),
+                              ),
+                              FilledButton.tonalIcon(
+                                onPressed: _pickPhoto,
+                                icon: const Icon(Icons.photo_camera_rounded),
+                                label: const Text('Change'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    )
+                  : Semantics(
+                      button: true,
+                      label: 'Add cover photo (optional)',
+                      excludeSemantics: true,
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: InkWell(
+                          onTap: _pickPhoto,
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                Icons.add_a_photo_rounded,
+                                size: 32,
+                                color: parseVehicleColor(_colorHex),
+                              ),
+                              const SizedBox(height: 8),
+                              const Text('Add Cover Photo (optional)'),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
             ),
             const SizedBox(height: 16),
             TextFormField(
               controller: _nicknameCtrl,
+              textInputAction: TextInputAction.next,
               decoration: const InputDecoration(
                 labelText: 'Garage Nickname',
                 hintText: 'e.g. Apex GT or Sunday Panigale',
@@ -298,6 +352,7 @@ class _VehicleFormScreenState extends ConsumerState<VehicleFormScreen> {
                 Expanded(
                   child: TextFormField(
                     controller: _makeCtrl,
+                    textInputAction: TextInputAction.next,
                     decoration: const InputDecoration(
                       labelText: 'Make *',
                       hintText: 'Porsche / Ducati',
@@ -310,6 +365,7 @@ class _VehicleFormScreenState extends ConsumerState<VehicleFormScreen> {
                 Expanded(
                   child: TextFormField(
                     controller: _modelCtrl,
+                    textInputAction: TextInputAction.next,
                     decoration: const InputDecoration(
                       labelText: 'Model *',
                       hintText: '911 GT3 / V4S',
@@ -327,6 +383,7 @@ class _VehicleFormScreenState extends ConsumerState<VehicleFormScreen> {
                   child: TextFormField(
                     controller: _yearCtrl,
                     keyboardType: TextInputType.number,
+                    textInputAction: TextInputAction.next,
                     decoration: const InputDecoration(
                       labelText: 'Year',
                       hintText: '2024',
@@ -347,6 +404,7 @@ class _VehicleFormScreenState extends ConsumerState<VehicleFormScreen> {
                 Expanded(
                   child: TextFormField(
                     controller: _trimCtrl,
+                    textInputAction: TextInputAction.next,
                     decoration: const InputDecoration(
                       labelText: 'Trim / Spec',
                       hintText: 'Competition / SP2',
@@ -362,6 +420,7 @@ class _VehicleFormScreenState extends ConsumerState<VehicleFormScreen> {
                   flex: 2,
                   child: TextFormField(
                     controller: _engineCtrl,
+                    textInputAction: TextInputAction.next,
                     decoration: const InputDecoration(
                       labelText: 'Engine',
                       hintText: '4.0L Flat-6 / 1103cc V4',
@@ -373,6 +432,7 @@ class _VehicleFormScreenState extends ConsumerState<VehicleFormScreen> {
                   child: TextFormField(
                     controller: _hpCtrl,
                     keyboardType: TextInputType.number,
+                    textInputAction: TextInputAction.next,
                     decoration: const InputDecoration(
                       labelText: 'HP',
                       hintText: '502',
@@ -396,27 +456,61 @@ class _VehicleFormScreenState extends ConsumerState<VehicleFormScreen> {
               style: Theme.of(context).textTheme.labelLarge,
             ),
             const SizedBox(height: 8),
+            // Gene - Dec, 23, 2026: give swatches 48dp hit targets, names, and checkmark cue
             Wrap(
-              spacing: 10,
-              runSpacing: 10,
+              spacing: 4,
+              runSpacing: 4,
               children: [
                 for (final hex in _swatches)
-                  GestureDetector(
-                    onTap: () => setState(() => _colorHex = hex),
-                    child: Container(
-                      width: 34,
-                      height: 34,
-                      decoration: BoxDecoration(
-                        color: parseVehicleColor(hex),
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: _colorHex == hex
-                              ? Colors.white
-                              : Colors.transparent,
-                          width: 2.5,
+                  Builder(
+                    builder: (_) {
+                      final swatchColor = parseVehicleColor(hex);
+                      final selected = _colorHex == hex;
+                      final colorName = _swatchNames[hex] ?? hex;
+                      final checkColor = swatchColor.computeLuminance() > 0.45
+                          ? const Color(0xFF101824)
+                          : Colors.white;
+                      return Semantics(
+                        button: true,
+                        selected: selected,
+                        label: '$colorName accent color',
+                        excludeSemantics: true,
+                        child: Material(
+                          type: MaterialType.transparency,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(24),
+                            onTap: () => setState(() => _colorHex = hex),
+                            child: SizedBox(
+                              width: 48,
+                              height: 48,
+                              child: Center(
+                                child: Container(
+                                  width: 34,
+                                  height: 34,
+                                  decoration: BoxDecoration(
+                                    color: swatchColor,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: selected
+                                          ? scheme.onSurface
+                                          : Colors.transparent,
+                                      width: 2.5,
+                                    ),
+                                  ),
+                                  child: selected
+                                      ? Icon(
+                                          Icons.check_rounded,
+                                          size: 18,
+                                          color: checkColor,
+                                        )
+                                      : null,
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
+                      );
+                    },
                   ),
               ],
             ),
@@ -431,6 +525,7 @@ class _VehicleFormScreenState extends ConsumerState<VehicleFormScreen> {
                 Expanded(
                   child: TextField(
                     controller: _modInputCtrl,
+                    textInputAction: TextInputAction.done,
                     decoration: const InputDecoration(
                       hintText: 'Add mod (e.g. Titanium Exhaust)',
                     ),
@@ -439,6 +534,7 @@ class _VehicleFormScreenState extends ConsumerState<VehicleFormScreen> {
                 ),
                 const SizedBox(width: 8),
                 IconButton.filled(
+                  tooltip: 'Add mod',
                   onPressed: _addMod,
                   icon: const Icon(Icons.add_rounded),
                 ),

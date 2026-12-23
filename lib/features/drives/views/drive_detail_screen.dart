@@ -15,6 +15,8 @@ import 'package:share_plus/share_plus.dart';
 import 'package:vaya/core/providers/settings_providers.dart';
 import 'package:vaya/core/theme/vaya_theme.dart';
 import 'package:vaya/core/utils/drive_telemetry_analyzer.dart';
+// Gene - Dec, 23, 2026: surface friendly errors for GPX export failures
+import 'package:vaya/core/utils/error_mapper.dart';
 import 'package:vaya/core/utils/geo_math.dart';
 import 'package:vaya/core/utils/speed_color_ramp.dart';
 import 'package:vaya/core/utils/units_formatter.dart';
@@ -146,6 +148,7 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
               top: 8,
               right: 8,
               child: IconButton(
+                tooltip: 'Close photo preview',
                 onPressed: () => Navigator.pop(ctx),
                 icon: const Icon(Icons.close_rounded, color: Colors.white),
               ),
@@ -178,6 +181,12 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
           text: '${drive.title} — Vaya GPX Telemetry',
         ),
       );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(ErrorMapper.friendlyMessage(e))),
+        );
+      }
     } finally {
       if (mounted) setState(() => _exportingGpx = false);
     }
@@ -207,12 +216,14 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
                 children: [
                   TextField(
                     controller: titleCtrl,
+                    textInputAction: TextInputAction.next,
                     decoration: const InputDecoration(labelText: 'Title'),
                   ),
                   const SizedBox(height: 10),
                   TextField(
                     controller: notesCtrl,
                     maxLines: 3,
+                    textInputAction: TextInputAction.done,
                     decoration: const InputDecoration(labelText: 'Notes'),
                   ),
                   const SizedBox(height: 12),
@@ -355,6 +366,7 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
             );
         final unit = settings.unitSystem;
         final scheme = Theme.of(context).colorScheme;
+        final semantic = VayaSemanticColors.of(context);
         final samples = drive.telemetrySamples;
         final polylines =
             SpeedColorRamp.buildColoredPolylines(samples, strokeWidth: 5.0);
@@ -506,8 +518,8 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
+                                // Gene - Dec, 23, 2026: keep full 48dp hit targets on map overlay buttons
                                 IconButton.filledTonal(
-                                  visualDensity: VisualDensity.compact,
                                   tooltip: _replaying
                                       ? 'Pause replay'
                                       : 'Replay route',
@@ -516,17 +528,16 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
                                     _replaying
                                         ? Icons.pause_rounded
                                         : Icons.play_arrow_rounded,
-                                    size: 18,
+                                    size: 20,
                                   ),
                                 ),
                                 const SizedBox(width: 6),
                                 IconButton.filledTonal(
-                                  visualDensity: VisualDensity.compact,
                                   tooltip: 'Fit route',
                                   onPressed: () => _fitRoute(points),
                                   icon: const Icon(
                                     Icons.fit_screen_rounded,
-                                    size: 18,
+                                    size: 20,
                                   ),
                                 ),
                               ],
@@ -599,7 +610,9 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
                       ),
                       unit: UnitsFormatter.speedUnit(unit),
                       icon: Icons.bolt_rounded,
-                      accentColor: VayaColors.speedPeak,
+                      // Gene - Dec, 23, 2026: use light-safe semantic accents on drive detail KPIs
+                      // accentColor: VayaColors.speedPeak,
+                      accentColor: semantic.peak,
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -643,7 +656,8 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
                             : drive.durationSec,
                       ),
                       icon: Icons.timer_rounded,
-                      accentColor: VayaColors.success,
+                      // accentColor: VayaColors.success,
+                      accentColor: semantic.success,
                     ),
                   ),
                 ],
@@ -661,7 +675,8 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
                       ),
                       unit: UnitsFormatter.altitudeUnit(unit),
                       icon: Icons.terrain_rounded,
-                      accentColor: VayaColors.warning,
+                      // accentColor: VayaColors.warning,
+                      accentColor: semantic.warning,
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -766,7 +781,9 @@ class _DriveAnalyticsSection extends ConsumerWidget {
       unit: unit,
     );
     final scheme = Theme.of(context).colorScheme;
+    final semantic = VayaSemanticColors.of(context);
     final textTheme = Theme.of(context).textTheme;
+    final isLargeText = MediaQuery.textScalerOf(context).scale(1.0) >= 1.4;
     final sprint = unit == UnitSystem.metric
         ? analytics.zeroToHundredKmh
         : analytics.zeroToSixtyMph;
@@ -779,13 +796,16 @@ class _DriveAnalyticsSection extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 6,
             children: [
               Text(
                 'Performance & Dynamics',
                 style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
               ),
-              const Spacer(),
               StatusBadge(
                 label: 'Smooth ${analytics.smoothnessScore}/100',
                 color: analytics.smoothnessScore >= 80
@@ -798,33 +818,68 @@ class _DriveAnalyticsSection extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 12),
-          Row(
-            children: [
-              _AnalyticsCell(
-                label: unit == UnitSystem.metric ? '0-100 KM/H' : '0-60 MPH',
-                value: sprint != null
-                    ? '${sprint.durationSec.toStringAsFixed(1)}s'
-                    : '--',
-                accent: VayaColors.electricEmerald,
-              ),
-              _AnalyticsCell(
-                label: '1/4 MILE',
-                value: analytics.quarterMile != null
-                    ? '${analytics.quarterMile!.durationSec.toStringAsFixed(1)}s'
-                    : '--',
-              ),
-              _AnalyticsCell(
-                label: 'PEAK ACCEL',
-                value: UnitsFormatter.formatGForce(analytics.maxAccelG),
-                accent: VayaColors.electricCobalt,
-              ),
-              _AnalyticsCell(
-                label: 'PEAK BRAKE',
-                value: UnitsFormatter.formatGForce(analytics.maxBrakingG),
-                accent: VayaColors.speedPeak,
-              ),
-            ],
-          ),
+          // Gene - Dec, 23, 2026: wrap analytics into 2x2 on large text scales and use light-safe accents
+          if (isLargeText) ...[
+            Row(
+              children: [
+                _AnalyticsCell(
+                  label: unit == UnitSystem.metric ? '0-100 KM/H' : '0-60 MPH',
+                  value: sprint != null
+                      ? '${sprint.durationSec.toStringAsFixed(1)}s'
+                      : '--',
+                  accent: semantic.emerald,
+                ),
+                _AnalyticsCell(
+                  label: '1/4 MILE',
+                  value: analytics.quarterMile != null
+                      ? '${analytics.quarterMile!.durationSec.toStringAsFixed(1)}s'
+                      : '--',
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                _AnalyticsCell(
+                  label: 'PEAK ACCEL',
+                  value: UnitsFormatter.formatGForce(analytics.maxAccelG),
+                  accent: semantic.cobalt,
+                ),
+                _AnalyticsCell(
+                  label: 'PEAK BRAKE',
+                  value: UnitsFormatter.formatGForce(analytics.maxBrakingG),
+                  accent: semantic.peak,
+                ),
+              ],
+            ),
+          ] else
+            Row(
+              children: [
+                _AnalyticsCell(
+                  label: unit == UnitSystem.metric ? '0-100 KM/H' : '0-60 MPH',
+                  value: sprint != null
+                      ? '${sprint.durationSec.toStringAsFixed(1)}s'
+                      : '--',
+                  accent: semantic.emerald,
+                ),
+                _AnalyticsCell(
+                  label: '1/4 MILE',
+                  value: analytics.quarterMile != null
+                      ? '${analytics.quarterMile!.durationSec.toStringAsFixed(1)}s'
+                      : '--',
+                ),
+                _AnalyticsCell(
+                  label: 'PEAK ACCEL',
+                  value: UnitsFormatter.formatGForce(analytics.maxAccelG),
+                  accent: semantic.cobalt,
+                ),
+                _AnalyticsCell(
+                  label: 'PEAK BRAKE',
+                  value: UnitsFormatter.formatGForce(analytics.maxBrakingG),
+                  accent: semantic.peak,
+                ),
+              ],
+            ),
           if (analytics.totalHarshEvents > 0) ...[
             const SizedBox(height: 10),
             Wrap(
@@ -884,7 +939,8 @@ class _DriveAnalyticsSection extends ConsumerWidget {
                         '${UnitsFormatter.formatSpeed(split.maxSpeedMps, unit)} max',
                         style: VayaTypography.tabularStyle(
                           textTheme.bodySmall?.copyWith(
-                            color: VayaColors.speedPeak,
+                            // color: VayaColors.speedPeak,
+                            color: semantic.peak,
                           ),
                         ),
                       ),
@@ -971,6 +1027,161 @@ class _DrivePhotosSection extends StatelessWidget {
   final ValueChanged<String> onPreviewFile;
   final ValueChanged<String> onPreviewUrl;
 
+  // Gene - Dec, 23, 2026: dedupe remote photo URLs matching local filenames and fix tap targets
+  @override
+  Widget build(BuildContext context) {
+    final localFiles = drive.photoPaths
+        .where((path) => File(path).existsSync())
+        .toList();
+    final localNames = {for (final path in localFiles) p.basename(path)};
+    final remoteUrls = drive.photoUrls.where((u) {
+      if (u.isEmpty) return false;
+      final name = p.basename(Uri.tryParse(u)?.path ?? u);
+      return !localNames.contains(name);
+    }).toList();
+    final scheme = Theme.of(context).colorScheme;
+
+    return NeuSurface(
+      style: NeuStyle.raised,
+      borderRadius: 18,
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              Text(
+                'Photos',
+                style: Theme.of(context)
+                    .textTheme
+                    .titleSmall
+                    ?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              Wrap(
+                spacing: 4,
+                children: [
+                  TextButton.icon(
+                    onPressed: onAddCamera,
+                    icon: const Icon(Icons.photo_camera_rounded, size: 18),
+                    label: const Text('Camera'),
+                  ),
+                  TextButton.icon(
+                    onPressed: onAddGallery,
+                    icon: const Icon(Icons.add_photo_alternate_rounded, size: 18),
+                    label: const Text('Gallery'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          if (localFiles.isEmpty && remoteUrls.isEmpty)
+            Text(
+              'No photos attached to this drive yet.',
+              style: Theme.of(context)
+                  .textTheme
+                  .bodySmall
+                  ?.copyWith(color: scheme.onSurfaceVariant),
+            )
+          else
+            SizedBox(
+              height: 100,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: [
+                  for (final path in localFiles)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 10),
+                      child: Stack(
+                        children: [
+                          Semantics(
+                            button: true,
+                            label: 'Preview drive photo',
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(12),
+                              onTap: () => onPreviewFile(path),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(12),
+                                child: Image.file(
+                                  File(path),
+                                  width: 96,
+                                  height: 96,
+                                  fit: BoxFit.cover,
+                                  semanticLabel: 'Drive photo',
+                                ),
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            top: -4,
+                            right: -4,
+                            child: IconButton(
+                              tooltip: 'Remove photo',
+                              constraints: const BoxConstraints(
+                                minWidth: 48,
+                                minHeight: 48,
+                              ),
+                              onPressed: () => onRemoveLocal(path),
+                              icon: Container(
+                                width: 24,
+                                height: 24,
+                                decoration: const BoxDecoration(
+                                  color: Colors.black87,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(
+                                  Icons.close_rounded,
+                                  size: 14,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  for (final url in remoteUrls)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 10),
+                      child: Semantics(
+                        button: true,
+                        label: 'Preview synced drive photo',
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: () => onPreviewUrl(url),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: Image.network(
+                              url,
+                              width: 96,
+                              height: 96,
+                              fit: BoxFit.cover,
+                              semanticLabel: 'Synced drive photo',
+                              errorBuilder: (_, _, _) => Container(
+                                width: 96,
+                                height: 96,
+                                color: scheme.surfaceContainerHighest,
+                                child: Icon(
+                                  Icons.broken_image_outlined,
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+  /*
   @override
   Widget build(BuildContext context) {
     final localFiles = drive.photoPaths
@@ -1085,4 +1296,5 @@ class _DrivePhotosSection extends StatelessWidget {
       ),
     );
   }
+  */
 }

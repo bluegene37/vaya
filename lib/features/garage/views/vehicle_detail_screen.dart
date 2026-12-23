@@ -81,6 +81,7 @@ class VehicleDetailScreen extends ConsumerWidget {
         }
         final v = item.vehicle;
         final accent = parseVehicleColor(v.colorHex);
+        final semantic = VayaSemanticColors.of(context);
 
         return Scaffold(
           appBar: AppBar(
@@ -201,7 +202,9 @@ class VehicleDetailScreen extends ConsumerWidget {
                     ? UnitsFormatter.speedUnit(unit)
                     : null,
                 icon: Icons.speed_rounded,
-                accentColor: VayaColors.speedPeak,
+                // Gene - Dec, 23, 2026: use light-safe peak color
+                // accentColor: VayaColors.speedPeak,
+                accentColor: semantic.peak,
               ),
               if (v.mods.isNotEmpty) ...[
                 const SizedBox(height: 20),

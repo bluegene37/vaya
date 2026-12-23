@@ -27,6 +27,62 @@ class DriverProfile {
   final DateTime createdAt;
   final DateTime updatedAt;
 
+  // Gene - Dec, 23, 2026: add clear flags and value equality for stable provider checks
+  DriverProfile copyWith({
+    String? id,
+    String? username,
+    String? displayName,
+    String? avatarUrl,
+    bool clearAvatarUrl = false,
+    String? bio,
+    bool clearBio = false,
+    UnitSystem? preferredUnit,
+    bool? isGuest,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+  }) {
+    return DriverProfile(
+      id: id ?? this.id,
+      username: username ?? this.username,
+      displayName: displayName ?? this.displayName,
+      avatarUrl: clearAvatarUrl ? null : (avatarUrl ?? this.avatarUrl),
+      bio: clearBio ? null : (bio ?? this.bio),
+      preferredUnit: preferredUnit ?? this.preferredUnit,
+      isGuest: isGuest ?? this.isGuest,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        other is DriverProfile &&
+            other.id == id &&
+            other.username == username &&
+            other.displayName == displayName &&
+            other.avatarUrl == avatarUrl &&
+            other.bio == bio &&
+            other.preferredUnit == preferredUnit &&
+            other.isGuest == isGuest &&
+            other.createdAt == createdAt &&
+            other.updatedAt == updatedAt;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        id,
+        username,
+        displayName,
+        avatarUrl,
+        bio,
+        preferredUnit,
+        isGuest,
+        createdAt,
+        updatedAt,
+      );
+
+  /*
   DriverProfile copyWith({
     String? id,
     String? username,
@@ -50,6 +106,7 @@ class DriverProfile {
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }
+  */
 }
 
 @immutable

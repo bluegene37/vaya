@@ -11,12 +11,15 @@ class VayaLogoMark extends StatelessWidget {
     this.borderRadius = 8,
     this.showBackground = true,
     this.monochromeColor,
+    // Gene - Dec, 23, 2026: skip redundant logo announcement next to text titles
+    this.excludeFromSemantics = false,
   });
 
   final double size;
   final double borderRadius;
   final bool showBackground;
   final Color? monochromeColor;
+  final bool excludeFromSemantics;
 
   /*
   @override
@@ -70,6 +73,10 @@ class VayaLogoMark extends StatelessWidget {
             child: mark,
           )
         : mark;
+
+    if (excludeFromSemantics) {
+      return ExcludeSemantics(child: content);
+    }
 
     return Semantics(
       label: 'Vaya logo',

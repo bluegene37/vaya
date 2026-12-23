@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:vaya/core/providers/database_provider.dart';
 import 'package:vaya/core/providers/settings_providers.dart';
+// Gene - Dec, 23, 2026: map sync failures to clean messages
+import 'package:vaya/core/utils/error_mapper.dart';
 import 'package:vaya/data/local/app_database.dart';
 import 'package:vaya/data/remote/supabase_client_provider.dart';
 import 'package:vaya/data/remote/supabase_sync_service.dart';
@@ -77,6 +79,151 @@ class SyncRepository {
     return raw == null ? null : DateTime.tryParse(raw)?.toUtc();
   }
 
+  // Gene - Dec, 23, 2026: isolate users, cap retries, pull profile, and use server watermark
+  static const int maxAutoRetries = 5;
+
+  Future<void> syncAll(String userId, {bool forceRetry = false}) async {
+    final remote = _remote;
+    if (remote == null || userId == DriverProfile.guestId) return;
+
+    Object? firstError;
+    final failedVehicleIds = <String>{};
+
+    // 1. Push pending outbox items in dependency order.
+    final pending = await _db.syncOutboxDao.getPendingOrdered();
+    for (final item in pending) {
+      if (!forceRetry && item.retryCount >= maxAutoRetries) {
+        continue;
+      }
+
+      try {
+        switch (item.entityType) {
+          case 'profile':
+            final profile = await _db.profileDao.getById(item.entityId);
+            if (profile != null && profile.id != userId) {
+              // Belongs to another signed-in user; leave it queued.
+              continue;
+            }
+            if (profile != null) {
+              await remote.upsertProfile(profile);
+            }
+            break;
+          case 'vehicle':
+            final vehicle = await _db.vehiclesDao.getById(item.entityId);
+            if (vehicle != null && vehicle.userId != userId) {
+              continue;
+            }
+            if (vehicle != null) {
+              final url = vehicle.deletedAt == null
+                  ? await remote.uploadVehiclePhoto(vehicle)
+                  : vehicle.photoUrl;
+              await remote.upsertVehicle(vehicle, photoUrl: url);
+              await _db.vehiclesDao.upsertVehicle(
+                vehicle.copyWith(photoUrl: url, syncState: SyncState.synced),
+                queueSync: false,
+              );
+            }
+            break;
+          case 'drive':
+            final drive = await _db.drivesDao.getById(item.entityId);
+            if (drive != null && drive.userId != userId) {
+              continue;
+            }
+            if (drive != null &&
+                drive.vehicleId != null &&
+                failedVehicleIds.contains(drive.vehicleId)) {
+              // Wait until the parent vehicle uploads cleanly.
+              continue;
+            }
+            if (drive != null && !drive.isRecording) {
+              final urls = drive.deletedAt == null
+                  ? await remote.uploadDrivePhotos(drive)
+                  : drive.photoUrls;
+              await remote.upsertDrive(drive, photoUrls: urls);
+              await _db.drivesDao.upsertDrive(
+                drive.copyWith(photoUrls: urls, syncState: SyncState.synced),
+                queueSync: false,
+              );
+            }
+            break;
+        }
+        await _db.syncOutboxDao.markDone(item.id);
+      } catch (e) {
+        if (item.entityType == 'vehicle') {
+          failedVehicleIds.add(item.entityId);
+        }
+        firstError ??= e;
+        await _db.syncOutboxDao.recordError(
+          item.id,
+          ErrorMapper.friendlyMessage(e),
+        );
+      }
+    }
+
+    // 2. Pull remote changes updated since last sync using LWW on updatedAt.
+    final since = getLastSynced(userId);
+    DateTime? latestServerUpdatedAt = since;
+
+    void trackWatermark(DateTime candidate) {
+      final utc = candidate.toUtc();
+      if (latestServerUpdatedAt == null ||
+          utc.isAfter(latestServerUpdatedAt!)) {
+        latestServerUpdatedAt = utc;
+      }
+    }
+
+    final remoteProfile = await remote.pullProfile(userId);
+    if (remoteProfile != null) {
+      trackWatermark(remoteProfile.updatedAt);
+      final localProfile = await _db.profileDao.getById(userId);
+      if (localProfile == null ||
+          remoteProfile.updatedAt.isAfter(localProfile.updatedAt)) {
+        await _db.profileDao.upsertProfile(remoteProfile);
+      }
+    }
+
+    final remoteVehicles = await remote.pullVehicles(userId, since: since);
+    for (final rv in remoteVehicles) {
+      trackWatermark(rv.updatedAt);
+      final local = await _db.vehiclesDao.getById(rv.id);
+      if (local == null || rv.updatedAt.isAfter(local.updatedAt)) {
+        await _db.vehiclesDao.upsertVehicle(
+          rv.copyWith(photoPath: local?.photoPath),
+          queueSync: false,
+        );
+      }
+    }
+
+    final remoteDrives = await remote.pullDrives(userId, since: since);
+    for (final rd in remoteDrives) {
+      trackWatermark(rd.updatedAt);
+      final local = await _db.drivesDao.getById(rd.id);
+      if (local == null || rd.updatedAt.isAfter(local.updatedAt)) {
+        await _db.drivesDao.upsertDrive(
+          rd.copyWith(photoPaths: local?.photoPaths ?? const []),
+          queueSync: false,
+        );
+      }
+    }
+
+    // Keep a 2-second overlap against clock skew without moving backwards.
+    final rawNext = latestServerUpdatedAt;
+    if (rawNext != null) {
+      final candidate = rawNext.subtract(const Duration(seconds: 2));
+      final nextWatermark =
+          since != null && candidate.isBefore(since) ? since : candidate;
+      await _prefs.setString(
+        '$_kLastSyncedPrefix$userId',
+        nextWatermark.toUtc().toIso8601String(),
+      );
+    }
+
+    if (firstError != null) {
+      throw StateError(ErrorMapper.friendlyMessage(firstError));
+    }
+  }
+
+  /*
   Future<void> syncAll(String userId) async {
     final remote = _remote;
     if (remote == null || userId == DriverProfile.guestId) return;
@@ -155,6 +302,7 @@ class SyncRepository {
       DateTime.now().toUtc().toIso8601String(),
     );
   }
+  */
 }
 
 final syncRepositoryProvider = Provider<SyncRepository>((ref) {
@@ -231,6 +379,35 @@ class SyncStatusNotifier extends Notifier<SyncStatusSnapshot> {
     );
   }
 
+  // Gene - Dec, 23, 2026: pass forceRetry on manual sync and friendly error text
+  Future<void> syncNow({bool forceRetry = false}) async {
+    final supabase = ref.read(supabaseClientProvider);
+    final userId = ref.read(activeUserIdProvider);
+    if (supabase == null || userId == DriverProfile.guestId || _syncRunning) {
+      return;
+    }
+
+    _syncRunning = true;
+    state = state.copyWith(phase: SyncEnginePhase.syncing, lastError: null);
+
+    try {
+      final repo = ref.read(syncRepositoryProvider);
+      await repo.syncAll(userId, forceRetry: forceRetry);
+      state = state.copyWith(
+        phase: SyncEnginePhase.synced,
+        lastSyncedAt: repo.getLastSynced(userId) ?? DateTime.now().toUtc(),
+      );
+    } catch (e) {
+      state = state.copyWith(
+        phase: SyncEnginePhase.error,
+        lastError: ErrorMapper.friendlyMessage(e),
+      );
+    } finally {
+      _syncRunning = false;
+    }
+  }
+
+  /*
   Future<void> syncNow() async {
     final supabase = ref.read(supabaseClientProvider);
     final userId = ref.read(activeUserIdProvider);
@@ -257,6 +434,7 @@ class SyncStatusNotifier extends Notifier<SyncStatusSnapshot> {
       _syncRunning = false;
     }
   }
+  */
 }
 
 final syncStatusProvider =

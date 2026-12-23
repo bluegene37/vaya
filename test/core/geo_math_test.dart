@@ -272,8 +272,130 @@ void main() {
       ];
       final gpx = GeoMath.exportDriveToGpx(drive, points);
       expect(gpx, contains('<gpx version="1.1"'));
+      expect(gpx, contains('xmlns:vaya="https://vaya.app/xmlschemas/Telemetry/v1"'));
       expect(gpx, contains('Canyon &amp; Coast &lt;Run'));
       expect(gpx, contains('<trkpt lat="34.230000" lon="-118.170000">'));
+      expect(gpx, contains('<vaya:speed>20.00</vaya:speed>'));
+    });
+
+    // Gene - Dec, 23, 2026: verify invalid coordinates, zero-speed fallback, large simplify, and XML sanitization
+    test('GpsNoiseFilter rejects NaN, Infinity, out-of-range, and null-island fixes', () {
+      final filter = GpsNoiseFilter();
+      const badPoints = [
+        RoutePointData(
+          seq: 0,
+          lat: double.nan,
+          lng: -118.0,
+          speedMps: 10,
+          altitudeM: 0,
+          headingDeg: 0,
+          accuracyM: 4,
+          recordedAtMs: 1000,
+        ),
+        RoutePointData(
+          seq: 1,
+          lat: 91.0,
+          lng: -118.0,
+          speedMps: 10,
+          altitudeM: 0,
+          headingDeg: 0,
+          accuracyM: 4,
+          recordedAtMs: 2000,
+        ),
+        RoutePointData(
+          seq: 2,
+          lat: 0.0,
+          lng: 0.0,
+          speedMps: 10,
+          altitudeM: 0,
+          headingDeg: 0,
+          accuracyM: 4,
+          recordedAtMs: 3000,
+        ),
+        RoutePointData(
+          seq: 3,
+          lat: 34.0,
+          lng: -118.0,
+          speedMps: 10,
+          altitudeM: 0,
+          headingDeg: 0,
+          accuracyM: double.infinity,
+          recordedAtMs: 4000,
+        ),
+      ];
+      for (final p in badPoints) {
+        expect(filter.ingest(p).accepted, isFalse);
+      }
+    });
+
+    test('GpsNoiseFilter falls back to implied speed when sensor reports 0 while moving', () {
+      final filter = GpsNoiseFilter();
+      filter.ingest(
+        const RoutePointData(
+          seq: 0,
+          lat: 34.0,
+          lng: -118.0,
+          speedMps: 0,
+          altitudeM: 100,
+          headingDeg: 0,
+          accuracyM: 4,
+          recordedAtMs: 1000,
+        ),
+      );
+      // ~22.2 m in 2s -> ~11.1 m/s implied speed
+      final next = filter.ingest(
+        const RoutePointData(
+          seq: 1,
+          lat: 34.0002,
+          lng: -118.0,
+          speedMps: 0,
+          altitudeM: 100,
+          headingDeg: 0,
+          accuracyM: 4,
+          recordedAtMs: 3000,
+        ),
+      );
+      expect(next.accepted, isTrue);
+      expect(next.smoothedSpeedMps, greaterThan(4.0));
+    });
+
+    test('iterative douglasPeuckerSimplify handles 5000 points cleanly', () {
+      final pts = List<LatLng>.generate(
+        5000,
+        (i) => LatLng(34.0 + i * 0.0001, -118.0 + (i.isEven ? 0.0 : 0.00001)),
+      );
+      final simplified = GeoMath.douglasPeuckerSimplify(pts, 5.0);
+      expect(simplified.first, pts.first);
+      expect(simplified.last, pts.last);
+      expect(simplified.length, lessThan(pts.length));
+    });
+
+    test('exportDriveToGpx strips illegal XML control characters and includes desc', () {
+      final now = DateTime.utc(2026, 12, 23, 8, 0, 0);
+      final drive = DriveRecord(
+        id: 'd_ctrl',
+        userId: 'u1',
+        title: 'Clean\x00Title\x08Here',
+        notes: 'Notes\x0Bwith control chars',
+        mode: DriveMode.roadCruise,
+        visibility: DriveVisibility.private,
+        startedAt: now,
+        distanceMeters: 100,
+        durationSec: 10,
+        movingDurationSec: 10,
+        maxSpeedMps: 10,
+        avgSpeedMps: 10,
+        elevationGainM: 0,
+        maxAltitudeM: 10,
+        createdAt: now,
+        updatedAt: now,
+      );
+      final gpx = GeoMath.exportDriveToGpx(drive, const []);
+      expect(gpx, contains('<name>CleanTitleHere</name>'));
+      expect(gpx, contains('<desc>Noteswith control chars</desc>'));
+      expect(gpx.contains('\x00'), isFalse);
+      expect(gpx.contains('\x08'), isFalse);
+      expect(gpx.contains('\x0B'), isFalse);
     });
   });
 }

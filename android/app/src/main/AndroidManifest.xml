@@ -15,10 +15,19 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" tools:node="remove" />
 
     <!-- Gene - Dec, 6, 2026: capitalize Android launcher label from vaya to Vaya -->
+    <!-- Gene - Dec, 23, 2026: turn off auto-backup and cleartext HTTP traffic -->
+    <!--
     <application
         android:label="Vaya"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
+    -->
+    <application
+        android:label="Vaya"
+        android:name="${applicationName}"
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:usesCleartextTraffic="false">
         <activity
             android:name=".MainActivity"
             android:exported="true"

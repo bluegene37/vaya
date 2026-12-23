@@ -1,7 +1,10 @@
 import 'package:drift/drift.dart';
 
 // Gene - Dec, 6, 2026: explicit row class name for Drift mapping
+// Gene - Dec, 23, 2026: add indexes for user feed and vehicle rollup queries
 @DataClassName('DriveRow')
+@TableIndex(name: 'drives_user_started_idx', columns: {#userId, #startedAt})
+@TableIndex(name: 'drives_vehicle_idx', columns: {#vehicleId})
 class Drives extends Table {
   TextColumn get id => text()();
   TextColumn get userId => text()();

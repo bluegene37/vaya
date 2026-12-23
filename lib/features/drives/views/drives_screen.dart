@@ -80,17 +80,48 @@ class _DrivesScreenState extends ConsumerState<DrivesScreen> {
         */
         title: const Row(
           children: [
-            VayaLogoMark(size: 28, borderRadius: 7),
+            VayaLogoMark(
+              size: 28,
+              borderRadius: 7,
+              excludeFromSemantics: true,
+            ),
             SizedBox(width: 10),
-            Text('VAYA'),
+            Flexible(
+              child: Text(
+                'VAYA',
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
           ],
         ),
         actions: [
+          // Gene - Dec, 23, 2026: give sync pill a 48dp hit area and live button label
           Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: GestureDetector(
-              onTap: () => context.go('/profile'),
-              child: _SyncPill(snapshot: syncStatus),
+            padding: const EdgeInsets.only(right: 6),
+            child: Semantics(
+              button: true,
+              liveRegion: true,
+              label: '${_syncLabel(syncStatus)}, open profile',
+              excludeSemantics: true,
+              child: Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(20),
+                  onTap: () => context.go('/profile'),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minWidth: 48,
+                      minHeight: 48,
+                    ),
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: _SyncPill(snapshot: syncStatus),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
         ],
@@ -106,6 +137,7 @@ class _DrivesScreenState extends ConsumerState<DrivesScreen> {
               Expanded(
                 child: TextField(
                   controller: _searchCtrl,
+                  textInputAction: TextInputAction.search,
                   onChanged: (v) =>
                       ref.read(drivesFilterProvider.notifier).setSearchQuery(v),
                   decoration: InputDecoration(
@@ -115,6 +147,10 @@ class _DrivesScreenState extends ConsumerState<DrivesScreen> {
                     contentPadding: const EdgeInsets.symmetric(
                       horizontal: 12,
                       vertical: 10,
+                    ),
+                    suffixIconConstraints: const BoxConstraints(
+                      minWidth: 48,
+                      minHeight: 48,
                     ),
                     suffixIcon: filter.searchQuery.isNotEmpty
                         ? IconButton(
@@ -364,6 +400,7 @@ class _HeroSummaryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final semantic = VayaSemanticColors.of(context);
     // Gene - Dec, 6, 2026: remove unused textTheme variable
     // final textTheme = Theme.of(context).textTheme;
 
@@ -399,33 +436,106 @@ class _HeroSummaryCard extends StatelessWidget {
       ),
     );
     */
+    final isCompact = MediaQuery.sizeOf(context).width < 360 ||
+        MediaQuery.textScalerOf(context).scale(1.0) >= 1.4;
+
     return NeuSurface(
       style: NeuStyle.raised,
       borderRadius: 18,
       padding: const EdgeInsets.all(14),
-      child: Row(
-        children: [
-          _HeroMetric(
-            label: 'TOTAL DIST',
-            value: UnitsFormatter.formatDistance(
-              records.totalDistanceMeters,
-              unit,
+      child: isCompact
+          ? Wrap(
+              spacing: 16,
+              runSpacing: 10,
+              children: [
+                _HeroMetricCompact(
+                  label: 'TOTAL DIST',
+                  value: UnitsFormatter.formatDistance(
+                    records.totalDistanceMeters,
+                    unit,
+                  ),
+                  accent: scheme.secondary,
+                ),
+                _HeroMetricCompact(
+                  label: 'DRIVES',
+                  value: records.totalDrives.toString(),
+                ),
+                _HeroMetricCompact(
+                  label: 'TOP SPEED PR',
+                  value: records.topSpeedMps > 0
+                      ? UnitsFormatter.formatSpeed(records.topSpeedMps, unit)
+                      : '--',
+                  accent: semantic.emerald,
+                ),
+              ],
+            )
+          : Row(
+              children: [
+                _HeroMetric(
+                  label: 'TOTAL DIST',
+                  value: UnitsFormatter.formatDistance(
+                    records.totalDistanceMeters,
+                    unit,
+                  ),
+                  accent: scheme.secondary,
+                ),
+                _HeroMetric(
+                  label: 'DRIVES',
+                  value: records.totalDrives.toString(),
+                ),
+                _HeroMetric(
+                  label: 'TOP SPEED PR',
+                  value: records.topSpeedMps > 0
+                      ? UnitsFormatter.formatSpeed(records.topSpeedMps, unit)
+                      : '--',
+                  // Gene - Dec, 23, 2026: use light-safe emerald accent
+                  // accent: VayaColors.electricEmerald,
+                  accent: semantic.emerald,
+                ),
+              ],
             ),
-            accent: scheme.secondary,
+    );
+  }
+}
+
+class _HeroMetricCompact extends StatelessWidget {
+  const _HeroMetricCompact({
+    required this.label,
+    required this.value,
+    this.accent,
+  });
+
+  final String label;
+  final String value;
+  final Color? accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: textTheme.labelSmall?.copyWith(
+            color: scheme.onSurfaceVariant,
+            fontSize: 10,
+            letterSpacing: 0.7,
           ),
-          _HeroMetric(
-            label: 'DRIVES',
-            value: records.totalDrives.toString(),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          value,
+          style: VayaTypography.tabularStyle(
+            textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w800,
+              color: accent ?? scheme.onSurface,
+            ),
           ),
-          _HeroMetric(
-            label: 'TOP SPEED PR',
-            value: records.topSpeedMps > 0
-                ? UnitsFormatter.formatSpeed(records.topSpeedMps, unit)
-                : '--',
-            accent: VayaColors.electricEmerald,
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
@@ -471,6 +581,19 @@ class _HeroMetric extends StatelessWidget {
       ),
     );
   }
+}
+
+String _syncLabel(SyncStatusSnapshot snapshot) {
+  return switch (snapshot.phase) {
+    SyncEnginePhase.syncing => 'Syncing',
+    SyncEnginePhase.synced => 'Cloud Synced',
+    SyncEnginePhase.offline => 'Offline',
+    SyncEnginePhase.error => 'Sync Error',
+    SyncEnginePhase.unconfigured || SyncEnginePhase.localGuest => 'Local Mode',
+    SyncEnginePhase.idle => snapshot.pendingCount > 0
+        ? '${snapshot.pendingCount} Pending'
+        : 'Ready',
+  };
 }
 
 class _SyncPill extends StatelessWidget {
@@ -536,6 +659,197 @@ class _DriveFeedCard extends StatelessWidget {
   final bool isTopSpeedPr;
   final bool isLongestPr;
 
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final semantic = VayaSemanticColors.of(context);
+    final textTheme = Theme.of(context).textTheme;
+    final dateLabel = DateFormat('MMM d, y • h:mm a')
+        .format(drive.startedAt.toLocal());
+    final isLargeText = MediaQuery.textScalerOf(context).scale(1.0) >= 1.4;
+
+    // Gene - Dec, 6, 2026: sculpt drive card with raised surface and inset route preview
+    // Gene - Dec, 23, 2026: wrap badges, adapt stats at large text, and use light-safe accents
+    return NeuSurface(
+      style: NeuStyle.raised,
+      borderRadius: 20,
+      semanticsLabel:
+          '${drive.title}, ${UnitsFormatter.formatDistance(drive.distanceMeters, unit)}, top speed ${UnitsFormatter.formatSpeed(drive.maxSpeedMps, unit)}',
+      onTap: () => context.push('/drives/${drive.id}'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
+            child: NeuSurface(
+              style: NeuStyle.inset,
+              borderRadius: 14,
+              height: 112,
+              width: double.infinity,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ExcludeSemantics(
+                    child: CustomPaint(
+                      painter: RouteThumbnailPainter(
+                        samples: drive.telemetrySamples,
+                        strokeWidth: 3.4,
+                        gridColor: scheme.onSurface,
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: Align(
+                      alignment: Alignment.topLeft,
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          StatusBadge(
+                            label: drive.mode.label,
+                            color: VayaColors.electricEmerald,
+                            icon: drive.mode.icon,
+                            compact: true,
+                          ),
+                          if (isTopSpeedPr || isLongestPr)
+                            StatusBadge(
+                              label: isTopSpeedPr
+                                  ? 'TOP SPEED PR'
+                                  : 'LONGEST PR',
+                              color: VayaColors.warning,
+                              icon: Icons.emoji_events_rounded,
+                              compact: true,
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            drive.title,
+                            style: textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            vehicle == null
+                                ? dateLabel
+                                : '${vehicle!.displayName} • $dateLabel',
+                            style: textTheme.bodySmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Share Brag Card',
+                      onPressed: () =>
+                          context.push('/drives/${drive.id}/share'),
+                      icon: const Icon(Icons.ios_share_rounded),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (isLargeText) ...[
+                  Row(
+                    children: [
+                      _CardStat(
+                        label: 'Distance',
+                        value: UnitsFormatter.formatDistance(
+                          drive.distanceMeters,
+                          unit,
+                        ),
+                      ),
+                      _CardStat(
+                        label: 'Time',
+                        value: UnitsFormatter.formatDuration(
+                          drive.movingDurationSec > 0
+                              ? drive.movingDurationSec
+                              : drive.durationSec,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      _CardStat(
+                        label: 'Top Speed',
+                        value: UnitsFormatter.formatSpeed(
+                          drive.maxSpeedMps,
+                          unit,
+                        ),
+                        color: semantic.peak,
+                      ),
+                      _CardStat(
+                        label: 'Avg',
+                        value: UnitsFormatter.formatSpeed(
+                          drive.avgSpeedMps,
+                          unit,
+                        ),
+                      ),
+                    ],
+                  ),
+                ] else
+                  Row(
+                    children: [
+                      _CardStat(
+                        label: 'Distance',
+                        value: UnitsFormatter.formatDistance(
+                          drive.distanceMeters,
+                          unit,
+                        ),
+                      ),
+                      _CardStat(
+                        label: 'Time',
+                        value: UnitsFormatter.formatDuration(
+                          drive.movingDurationSec > 0
+                              ? drive.movingDurationSec
+                              : drive.durationSec,
+                        ),
+                      ),
+                      _CardStat(
+                        label: 'Top Speed',
+                        value: UnitsFormatter.formatSpeed(
+                          drive.maxSpeedMps,
+                          unit,
+                        ),
+                        color: semantic.peak,
+                      ),
+                      _CardStat(
+                        label: 'Avg',
+                        value: UnitsFormatter.formatSpeed(
+                          drive.avgSpeedMps,
+                          unit,
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+  /*
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -672,6 +986,7 @@ class _DriveFeedCard extends StatelessWidget {
       ),
     );
   }
+  */
 }
 
 class _CardStat extends StatelessWidget {

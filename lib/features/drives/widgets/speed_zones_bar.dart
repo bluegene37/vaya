@@ -18,6 +18,92 @@ class SpeedZonesBar extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
+    final summary = SpeedBand.values
+        .map((b) => '${b.label} ${b.rangeLabel} ${((pct[b] ?? 0) * 100).round()}%')
+        .join(', ');
+
+    // Gene - Dec, 23, 2026: include speed range labels and single summary for screen readers
+    return Semantics(
+      container: true,
+      label: samples.isEmpty
+          ? 'Speed zones, no samples recorded'
+          : 'Speed zones: $summary',
+      excludeSemantics: true,
+      child: NeuSurface(
+        style: NeuStyle.raised,
+        borderRadius: 18,
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Speed Zones',
+              style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 10),
+            NeuSurface(
+              style: NeuStyle.inset,
+              borderRadius: 8,
+              padding: const EdgeInsets.all(2),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: SizedBox(
+                  height: 10,
+                  child: Row(
+                    children: [
+                      for (final band in SpeedBand.values)
+                        if ((pct[band] ?? 0) > 0)
+                          Expanded(
+                            flex:
+                                ((pct[band] ?? 0) * 1000).round().clamp(1, 1000),
+                            child: Container(color: band.color),
+                          ),
+                      if (samples.isEmpty)
+                        Expanded(
+                          child: Container(color: scheme.surfaceContainerHighest),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 14,
+              runSpacing: 8,
+              children: [
+                for (final band in SpeedBand.values)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 10,
+                        height: 10,
+                        decoration: BoxDecoration(
+                          color: band.color,
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          '${band.label} (${band.rangeLabel}) ${((pct[band] ?? 0) * 100).round()}%',
+                          style: VayaTypography.tabularStyle(
+                            textTheme.labelSmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+    /*
     return NeuSurface(
       style: NeuStyle.raised,
       borderRadius: 18,
@@ -88,5 +174,6 @@ class SpeedZonesBar extends StatelessWidget {
         ],
       ),
     );
+    */
   }
 }

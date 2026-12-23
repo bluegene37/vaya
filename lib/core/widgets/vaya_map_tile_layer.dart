@@ -1,5 +1,7 @@
 import 'package:flutter_map/flutter_map.dart';
 import 'package:material_ui/material_ui.dart';
+// Gene - Dec, 23, 2026: allow custom tile server URL via dart-define
+import 'package:vaya/core/config/app_env.dart';
 import 'package:vaya/domain/models/enums.dart';
 
 class VayaMapTileLayer extends StatelessWidget {
@@ -23,9 +25,15 @@ class VayaMapTileLayer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final useCustom = AppEnv.hasCustomTileServer && style != MapTileStyle.openTopo;
+    final urlTemplate =
+        useCustom ? AppEnv.customTileUrlTemplate : style.urlTemplate;
+    final subdomains =
+        useCustom ? const <String>[] : style.subdomains;
+
     final layer = TileLayer(
-      urlTemplate: style.urlTemplate,
-      subdomains: style.subdomains,
+      urlTemplate: urlTemplate,
+      subdomains: subdomains,
       maxNativeZoom: style.maxNativeZoom,
       userAgentPackageName: 'com.vaya.vaya',
       tileProvider: tileProvider,
@@ -48,6 +56,30 @@ class VayaMapAttribution extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final label = AppEnv.hasCustomTileServer &&
+            AppEnv.customTileAttribution.isNotEmpty &&
+            style != MapTileStyle.openTopo
+        ? AppEnv.customTileAttribution
+        : style.attribution;
+    // Gene - Dec, 23, 2026: bump attribution backdrop opacity and font size for readability
+    return IgnorePointer(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: scheme.surface.withValues(alpha: 0.92),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11,
+            color: scheme.onSurface,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ),
+    );
+    /*
     return IgnorePointer(
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -65,5 +97,6 @@ class VayaMapAttribution extends StatelessWidget {
         ),
       ),
     );
+    */
   }
 }

@@ -209,9 +209,12 @@ class _VehicleCard extends StatelessWidget {
     final accent = parseVehicleColor(v.colorHex);
 
     // Gene - Dec, 6, 2026: render vehicle card on raised neumorphic surface
+    // Gene - Dec, 23, 2026: add semantics label for screen readers
     return NeuSurface(
       style: NeuStyle.raised,
       borderRadius: 20,
+      semanticsLabel:
+          '${v.displayName}, ${v.fullModelName}, ${item.totalDrives} drives',
       onTap: onTap,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

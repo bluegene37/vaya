@@ -55,6 +55,99 @@ class GpsNoiseFilter {
     _sustainedPeakMps = 0;
   }
 
+  // Gene - Dec, 23, 2026: reject NaN/null-island fixes and fall back when reported speed is stuck at 0
+  GpsFilterResult ingest(RoutePointData point) {
+    final invalidCoords = !point.lat.isFinite ||
+        !point.lng.isFinite ||
+        point.lat.abs() > 90.0 ||
+        point.lng.abs() > 180.0 ||
+        (point.lat == 0.0 && point.lng == 0.0);
+    if (invalidCoords ||
+        !point.accuracyM.isFinite ||
+        point.accuracyM > maxAccuracyMeters ||
+        point.accuracyM < 0) {
+      return GpsFilterResult(
+        accepted: false,
+        smoothedSpeedMps: _currentSmoothedSpeed(),
+        distanceDeltaM: 0,
+        sustainedPeakMps: _sustainedPeakMps,
+      );
+    }
+
+    final reportedSpeedValid = point.speedMps.isFinite && point.speedMps >= 0;
+
+    final prev = _previousAccepted;
+    if (prev == null) {
+      final rawSpeed = reportedSpeedValid
+          ? math.min(point.speedMps, maxPlausibleSpeedMps)
+          : 0.0;
+      _recordAccepted(point, rawSpeed);
+      return GpsFilterResult(
+        accepted: true,
+        smoothedSpeedMps: _currentSmoothedSpeed(),
+        distanceDeltaM: 0,
+        sustainedPeakMps: _sustainedPeakMps,
+      );
+    }
+
+    final dtSec = (point.recordedAtMs - prev.recordedAtMs) / 1000.0;
+    if (dtSec <= 0) {
+      return GpsFilterResult(
+        accepted: false,
+        smoothedSpeedMps: _currentSmoothedSpeed(),
+        distanceDeltaM: 0,
+        sustainedPeakMps: _sustainedPeakMps,
+      );
+    }
+
+    final distanceM = GeoMath.haversineMeters(
+      prev.lat,
+      prev.lng,
+      point.lat,
+      point.lng,
+    );
+    final impliedSpeedMps = distanceM / dtSec;
+
+    if (!impliedSpeedMps.isFinite || impliedSpeedMps > maxPlausibleSpeedMps) {
+      return GpsFilterResult(
+        accepted: false,
+        smoothedSpeedMps: _currentSmoothedSpeed(),
+        distanceDeltaM: 0,
+        sustainedPeakMps: _sustainedPeakMps,
+      );
+    }
+
+    final useImpliedFallback = !reportedSpeedValid ||
+        (point.speedMps == 0.0 &&
+            impliedSpeedMps >= 2.0 &&
+            dtSec >= 0.5 &&
+            dtSec <= 5.0);
+    final rawSpeed = useImpliedFallback
+        ? math.min(impliedSpeedMps, maxPlausibleSpeedMps)
+        : math.min(point.speedMps, maxPlausibleSpeedMps);
+
+    if (dtSec <= 10.0 && dtSec >= 0.5 && _previousValidSpeedMps != null) {
+      final accel = (rawSpeed - _previousValidSpeedMps!).abs() / dtSec;
+      if (accel > maxAccelerationMps2) {
+        return GpsFilterResult(
+          accepted: false,
+          smoothedSpeedMps: _currentSmoothedSpeed(),
+          distanceDeltaM: 0,
+          sustainedPeakMps: _sustainedPeakMps,
+        );
+      }
+    }
+
+    _recordAccepted(point, rawSpeed);
+    return GpsFilterResult(
+      accepted: true,
+      smoothedSpeedMps: _currentSmoothedSpeed(),
+      distanceDeltaM: distanceM,
+      sustainedPeakMps: _sustainedPeakMps,
+    );
+  }
+
+  /*
   GpsFilterResult ingest(RoutePointData point) {
     if (point.accuracyM > maxAccuracyMeters || point.accuracyM < 0) {
       return GpsFilterResult(
@@ -130,6 +223,7 @@ class GpsNoiseFilter {
       sustainedPeakMps: _sustainedPeakMps,
     );
   }
+  */
 
   void _recordAccepted(RoutePointData point, double rawSpeed) {
     final prevSpeed = _previousValidSpeedMps;
@@ -202,6 +296,51 @@ abstract final class GeoMath {
     return gain;
   }
 
+  // Gene - Dec, 23, 2026: iterative stack to avoid stack overflow on long drives
+  static List<LatLng> douglasPeuckerSimplify(
+    List<LatLng> points,
+    double toleranceMeters,
+  ) {
+    if (points.length <= 2 || toleranceMeters <= 0) {
+      return List<LatLng>.from(points);
+    }
+
+    final keep = List<bool>.filled(points.length, false);
+    keep[0] = true;
+    keep[points.length - 1] = true;
+
+    final stack = <(int, int)>[(0, points.length - 1)];
+    while (stack.isNotEmpty) {
+      final (startIdx, endIdx) = stack.removeLast();
+      if (endIdx - startIdx <= 1) continue;
+
+      final start = points[startIdx];
+      final end = points[endIdx];
+      var maxDist = 0.0;
+      var splitIdx = startIdx;
+
+      for (var i = startIdx + 1; i < endIdx; i++) {
+        final d = _perpendicularDistanceMeters(points[i], start, end);
+        if (d > maxDist) {
+          maxDist = d;
+          splitIdx = i;
+        }
+      }
+
+      if (maxDist > toleranceMeters && splitIdx > startIdx) {
+        keep[splitIdx] = true;
+        stack.add((startIdx, splitIdx));
+        stack.add((splitIdx, endIdx));
+      }
+    }
+
+    return [
+      for (var i = 0; i < points.length; i++)
+        if (keep[i]) points[i],
+    ];
+  }
+
+  /*
   static List<LatLng> douglasPeuckerSimplify(
     List<LatLng> points,
     double toleranceMeters,
@@ -237,6 +376,7 @@ abstract final class GeoMath {
 
     return [start, end];
   }
+  */
 
   static double _perpendicularDistanceMeters(
     LatLng point,
@@ -386,6 +526,127 @@ abstract final class GeoMath {
     return (result & 1) != 0 ? ~(result >> 1) : (result >> 1);
   }
 
+  // Gene - Dec, 23, 2026: strip illegal XML control chars and namespace custom speed tag
+  static final RegExp _xmlControlChars =
+      RegExp(r'[\x00-\x08\x0B\x0C\x0E-\x1F]');
+
+  static String _sanitizeXmlText(String input) =>
+      input.replaceAll(_xmlControlChars, '');
+
+  static String exportDriveToGpx(
+    DriveRecord drive,
+    List<RoutePointData> rawPoints,
+  ) {
+    final safeTitle = _sanitizeXmlText(drive.title);
+    final safeNotes = drive.notes == null ? '' : _sanitizeXmlText(drive.notes!);
+    final builder = XmlBuilder();
+    builder.processing('xml', 'version="1.0" encoding="UTF-8"');
+    builder.element(
+      'gpx',
+      attributes: {
+        'version': '1.1',
+        'creator': 'Vaya Telemetry',
+        'xmlns': 'http://www.topografix.com/GPX/1/1',
+        'xmlns:vaya': 'https://vaya.app/xmlschemas/Telemetry/v1',
+      },
+      nest: () {
+        builder.element(
+          'metadata',
+          nest: () {
+            builder.element('name', nest: safeTitle);
+            if (safeNotes.trim().isNotEmpty) {
+              builder.element('desc', nest: safeNotes.trim());
+            }
+            builder.element(
+              'time',
+              nest: drive.startedAt.toUtc().toIso8601String(),
+            );
+          },
+        );
+        builder.element(
+          'trk',
+          nest: () {
+            builder.element('name', nest: safeTitle);
+            builder.element('type', nest: drive.mode.label);
+            builder.element(
+              'trkseg',
+              nest: () {
+                if (rawPoints.isNotEmpty) {
+                  for (final p in rawPoints) {
+                    builder.element(
+                      'trkpt',
+                      attributes: {
+                        'lat': p.lat.toStringAsFixed(6),
+                        'lon': p.lng.toStringAsFixed(6),
+                      },
+                      nest: () {
+                        builder.element(
+                          'ele',
+                          nest: p.altitudeM.toStringAsFixed(1),
+                        );
+                        builder.element(
+                          'time',
+                          nest: p.timestamp.toUtc().toIso8601String(),
+                        );
+                        builder.element(
+                          'extensions',
+                          nest: () {
+                            builder.element(
+                              'vaya:speed',
+                              nest: (p.speedMps < 0 || !p.speedMps.isFinite
+                                      ? 0.0
+                                      : p.speedMps)
+                                  .toStringAsFixed(2),
+                            );
+                          },
+                        );
+                      },
+                    );
+                  }
+                } else {
+                  for (final s in drive.telemetrySamples) {
+                    final ptTime = drive.startedAt
+                        .add(Duration(seconds: s.elapsedSec))
+                        .toUtc()
+                        .toIso8601String();
+                    builder.element(
+                      'trkpt',
+                      attributes: {
+                        'lat': s.lat.toStringAsFixed(6),
+                        'lon': s.lng.toStringAsFixed(6),
+                      },
+                      nest: () {
+                        builder.element(
+                          'ele',
+                          nest: s.altitudeM.toStringAsFixed(1),
+                        );
+                        builder.element('time', nest: ptTime);
+                        builder.element(
+                          'extensions',
+                          nest: () {
+                            builder.element(
+                              'vaya:speed',
+                              nest: (s.speedMps < 0 || !s.speedMps.isFinite
+                                      ? 0.0
+                                      : s.speedMps)
+                                  .toStringAsFixed(2),
+                            );
+                          },
+                        );
+                      },
+                    );
+                  }
+                }
+              },
+            );
+          },
+        );
+      },
+    );
+    return builder.buildDocument().toXmlString(pretty: true);
+  }
+
+  /*
   static String exportDriveToGpx(
     DriveRecord drive,
     List<RoutePointData> rawPoints,
@@ -489,4 +750,5 @@ abstract final class GeoMath {
     );
     return builder.buildDocument().toXmlString(pretty: true);
   }
+  */
 }

@@ -1,7 +1,9 @@
 import 'package:drift/drift.dart';
 
 // Gene - Dec, 6, 2026: avoid name clash with domain Vehicle
+// Gene - Dec, 23, 2026: add index for user garage queries
 @DataClassName('VehicleRow')
+@TableIndex(name: 'vehicles_user_updated_idx', columns: {#userId, #updatedAt})
 class Vehicles extends Table {
   TextColumn get id => text()();
   TextColumn get userId => text()();

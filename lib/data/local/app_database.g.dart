@@ -4220,9 +4220,25 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $DrivesTable drives = $DrivesTable(this);
   late final $RoutePointsTable routePoints = $RoutePointsTable(this);
   late final $SyncOutboxTable syncOutbox = $SyncOutboxTable(this);
+  late final Index vehiclesUserUpdatedIdx = Index(
+    'vehicles_user_updated_idx',
+    'CREATE INDEX vehicles_user_updated_idx ON vehicles (user_id, updated_at)',
+  );
+  late final Index drivesUserStartedIdx = Index(
+    'drives_user_started_idx',
+    'CREATE INDEX drives_user_started_idx ON drives (user_id, started_at)',
+  );
+  late final Index drivesVehicleIdx = Index(
+    'drives_vehicle_idx',
+    'CREATE INDEX drives_vehicle_idx ON drives (vehicle_id)',
+  );
   late final Index routePointsDriveSeqIdx = Index(
     'route_points_drive_seq_idx',
     'CREATE INDEX route_points_drive_seq_idx ON route_points (drive_id, seq)',
+  );
+  late final Index syncOutboxEntityIdx = Index(
+    'sync_outbox_entity_idx',
+    'CREATE INDEX sync_outbox_entity_idx ON sync_outbox (entity_type, entity_id)',
   );
   late final ProfileDao profileDao = ProfileDao(this as AppDatabase);
   late final VehiclesDao vehiclesDao = VehiclesDao(this as AppDatabase);
@@ -4241,7 +4257,11 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     drives,
     routePoints,
     syncOutbox,
+    vehiclesUserUpdatedIdx,
+    drivesUserStartedIdx,
+    drivesVehicleIdx,
     routePointsDriveSeqIdx,
+    syncOutboxEntityIdx,
   ];
 }
 

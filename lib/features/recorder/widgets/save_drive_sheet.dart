@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:vaya/core/providers/settings_providers.dart';
+// Gene - Dec, 23, 2026: surface friendly errors if saving a drive fails
+import 'package:vaya/core/utils/error_mapper.dart';
 import 'package:vaya/core/utils/units_formatter.dart';
 import 'package:vaya/data/services/media_service.dart';
 import 'package:vaya/domain/models/drive.dart';
@@ -105,6 +107,12 @@ class _SaveDriveSheetState extends ConsumerState<SaveDriveSheet> {
             photoPaths: _photoPaths,
           );
       if (mounted) Navigator.of(context).pop<DriveRecord>(saved);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(ErrorMapper.friendlyMessage(e))),
+        );
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -184,12 +192,14 @@ class _SaveDriveSheetState extends ConsumerState<SaveDriveSheet> {
             const SizedBox(height: 14),
             TextField(
               controller: _titleCtrl,
+              textInputAction: TextInputAction.next,
               decoration: const InputDecoration(labelText: 'Drive Title'),
             ),
             const SizedBox(height: 10),
             TextField(
               controller: _notesCtrl,
               maxLines: 2,
+              textInputAction: TextInputAction.done,
               decoration: const InputDecoration(
                 labelText: 'Notes (road conditions, highlights)',
               ),
@@ -252,9 +262,10 @@ class _SaveDriveSheetState extends ConsumerState<SaveDriveSheet> {
                 ),
               ],
             ),
+            // Gene - Dec, 23, 2026: raise strip height and use 48dp IconButton for remove
             if (_photoPaths.isNotEmpty)
               SizedBox(
-                height: 76,
+                height: 88,
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   itemCount: _photoPaths.length,
@@ -267,20 +278,26 @@ class _SaveDriveSheetState extends ConsumerState<SaveDriveSheet> {
                         borderRadius: BorderRadius.circular(10),
                         child: Image.file(
                           File(_photoPaths[idx]),
-                          width: 72,
-                          height: 72,
+                          width: 84,
+                          height: 84,
                           fit: BoxFit.cover,
+                          semanticLabel: 'Attached drive photo ${idx + 1}',
                         ),
                       ),
                       Positioned(
-                        top: 2,
-                        right: 2,
-                        child: GestureDetector(
-                          onTap: () =>
+                        top: -6,
+                        right: -6,
+                        child: IconButton(
+                          tooltip: 'Remove photo ${idx + 1}',
+                          constraints: const BoxConstraints(
+                            minWidth: 48,
+                            minHeight: 48,
+                          ),
+                          onPressed: () =>
                               setState(() => _photoPaths.removeAt(idx)),
-                          child: Container(
-                            width: 22,
-                            height: 22,
+                          icon: Container(
+                            width: 24,
+                            height: 24,
                             decoration: const BoxDecoration(
                               color: Colors.black87,
                               shape: BoxShape.circle,

@@ -16,6 +16,9 @@ class NeuSurface extends StatefulWidget {
     this.onTap,
     this.customColor,
     this.clipBehavior = Clip.antiAlias,
+    // Gene - Dec, 23, 2026: optional button semantics for tappable cards
+    this.semanticsLabel,
+    this.semanticsSelected,
   });
 
   final Widget child;
@@ -28,6 +31,8 @@ class NeuSurface extends StatefulWidget {
   final VoidCallback? onTap;
   final Color? customColor;
   final Clip clipBehavior;
+  final String? semanticsLabel;
+  final bool? semanticsSelected;
 
   @override
   State<NeuSurface> createState() => _NeuSurfaceState();
@@ -112,6 +117,8 @@ class _NeuSurfaceState extends State<NeuSurface> {
             ),
     );
 
+    // Gene - Dec, 23, 2026: use InkWell + Semantics for keyboard focus and screen readers
+    /*
     if (widget.onTap != null) {
       content = AnimatedScale(
         scale: _pressed ? 0.985 : 1.0,
@@ -124,6 +131,30 @@ class _NeuSurfaceState extends State<NeuSurface> {
           onTapCancel: () => setState(() => _pressed = false),
           onTap: widget.onTap,
           child: content,
+        ),
+      );
+    }
+    */
+    if (widget.onTap != null) {
+      content = AnimatedScale(
+        scale: _pressed ? 0.985 : 1.0,
+        duration: const Duration(milliseconds: 140),
+        curve: Curves.easeOut,
+        child: Semantics(
+          button: true,
+          label: widget.semanticsLabel,
+          selected: widget.semanticsSelected,
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              borderRadius: radius,
+              onHighlightChanged: (v) {
+                if (_pressed != v) setState(() => _pressed = v);
+              },
+              onTap: widget.onTap,
+              child: content,
+            ),
+          ),
         ),
       );
     }
@@ -198,6 +229,125 @@ class NeuButton extends StatefulWidget {
 class _NeuButtonState extends State<NeuButton> {
   bool _pressed = false;
 
+  // Gene - Dec, 23, 2026: fix light button contrast, 48dp target, focus ring, and disabled colors
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final neu = VayaNeuTheme.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final enabled = widget.onPressed != null && !widget.loading;
+
+    final fgColor = !enabled
+        ? scheme.onSurface.withValues(alpha: 0.72)
+        : (widget.isPrimary ? scheme.onPrimary : scheme.onSurface);
+    final gradient = !enabled
+        ? LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [scheme.surfaceContainerHigh, scheme.surfaceContainer],
+          )
+        : widget.isPrimary
+            ? LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: isDark
+                    ? const [Color(0xFF1CE9B2), Color(0xFF0BB889)]
+                    : const [Color(0xFF067357), Color(0xFF045B44)],
+              )
+            : LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [neu.convexStart, neu.convexEnd],
+              );
+
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: widget.loading ? '${widget.label}, loading' : widget.label,
+      excludeSemantics: true,
+      child: AnimatedScale(
+        scale: _pressed ? 0.975 : 1.0,
+        duration: const Duration(milliseconds: 140),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onHighlightChanged: enabled
+                ? (v) {
+                    if (_pressed != v) setState(() => _pressed = v);
+                  }
+                : null,
+            onTap: enabled ? widget.onPressed : null,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 140),
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(14),
+                gradient: gradient,
+                border: Border.all(
+                  color: widget.isPrimary && enabled
+                      ? Colors.white.withValues(alpha: 0.25)
+                      : neu.rimColor.withValues(alpha: 0.45),
+                ),
+                boxShadow: _pressed || !enabled
+                    ? null
+                    : [
+                        BoxShadow(
+                          color: widget.isPrimary
+                              ? scheme.primary.withValues(alpha: 0.3)
+                              : neu.darkShadow.withValues(alpha: 0.8),
+                          offset: const Offset(4, 5),
+                          blurRadius: 12,
+                        ),
+                        BoxShadow(
+                          color: neu.lightShadow.withValues(alpha: 0.55),
+                          offset: const Offset(-3, -3),
+                          blurRadius: 8,
+                        ),
+                      ],
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (widget.loading) ...[
+                    SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: fgColor,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ] else if (widget.icon != null) ...[
+                    Icon(widget.icon, size: 18, color: fgColor),
+                    const SizedBox(width: 8),
+                  ],
+                  Flexible(
+                    child: Text(
+                      widget.label,
+                      maxLines: 2,
+                      textAlign: TextAlign.center,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: fgColor,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /*
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -295,4 +445,5 @@ class _NeuButtonState extends State<NeuButton> {
       ),
     );
   }
+  */
 }

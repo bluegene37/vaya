@@ -79,6 +79,9 @@ final activeProfileProvider = StreamProvider<DriverProfile?>((ref) {
   return db.profileDao.watchById(userId);
 });
 
+// Gene - Dec, 23, 2026: distinguish immediate sign-in from email confirmation
+enum SignUpOutcome { signedIn, emailConfirmationRequired }
+
 class AuthRepository {
   // Gene - Dec, 6, 2026: use Dart 3.14 private named initializing formals
   /*
@@ -116,6 +119,8 @@ class AuthRepository {
     }
   }
 
+  // Gene - Dec, 23, 2026: handle email-confirmation signup flow and password resets
+  /*
   Future<void> signUpWithEmail({
     required String email,
     required String password,
@@ -143,6 +148,46 @@ class AuthRepository {
       );
     }
   }
+  */
+  Future<SignUpOutcome> signUpWithEmail({
+    required String email,
+    required String password,
+    required String displayName,
+    required String username,
+  }) async {
+    final client = _supabase;
+    if (client == null) {
+      throw StateError('Supabase is not configured in this build.');
+    }
+    final res = await client.auth.signUp(
+      email: email.trim(),
+      password: password,
+      data: {
+        'display_name': displayName.trim(),
+        'username': username.trim(),
+      },
+    );
+    if (res.session == null) {
+      return SignUpOutcome.emailConfirmationRequired;
+    }
+    final user = res.user;
+    if (user != null) {
+      await _syncProfileRow(
+        user,
+        overrideDisplayName: displayName.trim(),
+        overrideUsername: username.trim(),
+      );
+    }
+    return SignUpOutcome.signedIn;
+  }
+
+  Future<void> sendPasswordReset(String email) async {
+    final client = _supabase;
+    if (client == null) {
+      throw StateError('Supabase is not configured in this build.');
+    }
+    await client.auth.resetPasswordForEmail(email.trim());
+  }
 
   Future<void> signOut() async {
     await _supabase?.auth.signOut();
@@ -155,10 +200,21 @@ class AuthRepository {
     String? bio,
   }) async {
     final now = DateTime.now().toUtc();
+    // Gene - Dec, 23, 2026: clear bio explicitly when user saves blank text
+    /*
     final updated = current.copyWith(
       displayName: displayName.trim(),
       username: username.trim(),
       bio: bio?.trim().isEmpty == true ? null : bio?.trim(),
+      updatedAt: now,
+    );
+    */
+    final trimmedBio = bio?.trim();
+    final updated = current.copyWith(
+      displayName: displayName.trim(),
+      username: username.trim(),
+      bio: trimmedBio,
+      clearBio: trimmedBio == null || trimmedBio.isEmpty,
       updatedAt: now,
     );
 

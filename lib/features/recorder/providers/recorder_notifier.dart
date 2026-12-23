@@ -3,12 +3,16 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:vaya/core/providers/settings_providers.dart';
+// Gene - Dec, 23, 2026: log checkpoint flush errors and track account switches
+import 'package:vaya/core/utils/app_logger.dart';
 import 'package:vaya/core/utils/geo_math.dart';
+import 'package:vaya/data/repositories/auth_repository.dart';
 import 'package:vaya/data/repositories/drive_repository.dart';
 import 'package:vaya/data/repositories/sync_repository.dart';
 import 'package:vaya/data/services/location_tracker_service.dart';
 import 'package:vaya/domain/models/drive.dart';
 import 'package:vaya/domain/models/enums.dart';
+import 'package:vaya/domain/models/vehicle.dart';
 import 'package:vaya/features/garage/providers/garage_providers.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
@@ -181,13 +185,33 @@ class RecorderNotifier extends Notifier<RecorderState> {
   Timer? _tickTimer;
   double? _elevationAnchor;
   int _seqCounter = 0;
+  // Gene - Dec, 23, 2026: guard against double-tap starting two recordings at once
+  bool _starting = false;
 
   @override
   RecorderState build() {
+    // Gene - Dec, 23, 2026: listen instead of watching primaryVehicle so garage updates do not reset live recordings
+    /*
     final primary = ref.watch(primaryVehicleProvider);
     ref.onDispose(_cleanupStreams);
     unawaited(_checkRecoverable());
     return RecorderState(selectedVehicleId: primary?.vehicle.id);
+    */
+    final initialVehicleId = ref.read(primaryVehicleProvider)?.vehicle.id;
+    ref.listen<VehicleWithStats?>(primaryVehicleProvider, (_, next) {
+      if (!state.isActive && state.selectedVehicleId == null && next != null) {
+        state = state.copyWith(selectedVehicleId: next.vehicle.id);
+      }
+    });
+    ref.listen<String>(activeUserIdProvider, (prev, next) {
+      if (prev != null && prev != next && !state.isActive) {
+        state = state.copyWith(clearSelectedVehicleId: true);
+        unawaited(_checkRecoverable());
+      }
+    });
+    ref.onDispose(_cleanupStreams);
+    unawaited(_checkRecoverable());
+    return RecorderState(selectedVehicleId: initialVehicleId);
   }
 
   Future<void> _checkRecoverable() async {
@@ -238,38 +262,45 @@ class RecorderNotifier extends Notifier<RecorderState> {
   }
 
   Future<void> startRecording({bool simulated = false}) async {
-    if (state.isActive) return;
+    if (state.isActive || _starting) return;
+    _starting = true;
+    try {
+      _filter.reset();
+      _pendingFlush.clear();
+      _elevationAnchor = null;
+      _seqCounter = 0;
 
-    _filter.reset();
-    _pendingFlush.clear();
-    _elevationAnchor = null;
-    _seqCounter = 0;
+      final repo = ref.read(driveRepositoryProvider);
+      final activeRecord = await repo.createActiveRecording(
+        vehicleId: state.selectedVehicleId,
+        mode: state.driveMode,
+      );
 
-    final repo = ref.read(driveRepositoryProvider);
-    final activeRecord = await repo.createActiveRecording(
-      vehicleId: state.selectedVehicleId,
-      mode: state.driveMode,
-    );
+      // Gene - Dec, 20, 2026: respect keepScreenAwake preference
+      // await _setWakelock(true);
+      if (ref.read(appSettingsProvider).keepScreenAwake) {
+        await _setWakelock(true);
+      }
 
-    // Gene - Dec, 20, 2026: respect keepScreenAwake preference
-    // await _setWakelock(true);
-    if (ref.read(appSettingsProvider).keepScreenAwake) {
-      await _setWakelock(true);
+      state = RecorderState(
+        status: RecorderStatus.recording,
+        activeDriveId: activeRecord.id,
+        startedAt: activeRecord.startedAt,
+        selectedVehicleId: state.selectedVehicleId,
+        driveMode: state.driveMode,
+        isSimulated: simulated,
+        initialLat: state.initialLat,
+        initialLng: state.initialLng,
+      );
+
+      _startStreams(simulated: simulated);
+    } finally {
+      _starting = false;
     }
-
-    state = RecorderState(
-      status: RecorderStatus.recording,
-      activeDriveId: activeRecord.id,
-      startedAt: activeRecord.startedAt,
-      selectedVehicleId: state.selectedVehicleId,
-      driveMode: state.driveMode,
-      isSimulated: simulated,
-      initialLat: state.initialLat,
-      initialLng: state.initialLng,
-    );
-
-    _startStreams(simulated: simulated);
   }
+
+  /// Flushes buffered GPS points immediately (used when app moves to background).
+  Future<void> flushCheckpointNow() => _flushCheckpoint();
 
   void _startStreams({required bool simulated}) {
     _cleanupStreams();
@@ -429,6 +460,42 @@ class RecorderNotifier extends Notifier<RecorderState> {
     }
   }
 
+  // Gene - Dec, 23, 2026: restore unsaved points if checkpoint write fails
+  Future<void> _flushCheckpoint() async {
+    final driveId = state.activeDriveId;
+    if (driveId == null) return;
+    final repo = ref.read(driveRepositoryProvider);
+
+    List<RoutePointData> batch = const [];
+    if (_pendingFlush.isNotEmpty) {
+      batch = List<RoutePointData>.from(_pendingFlush);
+      _pendingFlush.clear();
+    }
+
+    try {
+      if (batch.isNotEmpty) {
+        await repo.flushRoutePoints(driveId, batch);
+      }
+
+      await repo.checkpointRecording(
+        driveId: driveId,
+        distanceM: state.distanceM,
+        durationSec: state.elapsedSec,
+        movingDurationSec: state.movingSec,
+        maxSpeedMps: state.maxSpeedMps,
+        avgSpeedMps: state.avgSpeedMps,
+        elevationGainM: state.elevationGainM,
+        maxAltitudeM: state.maxAltitudeM,
+      );
+    } catch (e, st) {
+      if (batch.isNotEmpty) {
+        _pendingFlush.insertAll(0, batch);
+      }
+      AppLogger.warn('Recorder', 'Failed to flush checkpoint', e, st);
+    }
+  }
+
+  /*
   Future<void> _flushCheckpoint() async {
     final driveId = state.activeDriveId;
     if (driveId == null) return;
@@ -451,6 +518,7 @@ class RecorderNotifier extends Notifier<RecorderState> {
       maxAltitudeM: state.maxAltitudeM,
     );
   }
+  */
 
   void pauseRecording() {
     if (state.status != RecorderStatus.recording) return;
@@ -648,7 +716,9 @@ class RecorderNotifier extends Notifier<RecorderState> {
     final tracker = _activeTracker;
     _activeTracker = null;
     if (tracker != null) {
-      unawaited(tracker.stop());
+      // Gene - Dec, 23, 2026: dispose tracker so driving event stream closes
+      // unawaited(tracker.stop());
+      unawaited(tracker.dispose());
     }
     _tickTimer?.cancel();
     _tickTimer = null;

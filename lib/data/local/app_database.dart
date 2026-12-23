@@ -32,8 +32,37 @@ part 'app_database.g.dart';
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor]) : super(executor ?? _openConnection());
 
+  // Gene - Dec, 23, 2026: bump schema to v2 for indexes and enable foreign keys
+  /*
   @override
   int get schemaVersion => 1;
+  */
+  @override
+  int get schemaVersion => 2;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+        onCreate: (m) async => m.createAll(),
+        onUpgrade: (m, from, to) async {
+          if (from < 2) {
+            await customStatement(
+              'CREATE INDEX IF NOT EXISTS drives_user_started_idx ON drives (user_id, started_at)',
+            );
+            await customStatement(
+              'CREATE INDEX IF NOT EXISTS drives_vehicle_idx ON drives (vehicle_id)',
+            );
+            await customStatement(
+              'CREATE INDEX IF NOT EXISTS vehicles_user_updated_idx ON vehicles (user_id, updated_at)',
+            );
+            await customStatement(
+              'CREATE INDEX IF NOT EXISTS sync_outbox_entity_idx ON sync_outbox (entity_type, entity_id)',
+            );
+          }
+        },
+        beforeOpen: (details) async {
+          await customStatement('PRAGMA foreign_keys = ON');
+        },
+      );
 
   static QueryExecutor _openConnection() {
     return driftDatabase(name: 'vaya_db');

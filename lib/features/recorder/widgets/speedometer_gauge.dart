@@ -23,6 +23,112 @@ class SpeedometerGauge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Gene - Dec, 23, 2026: add semantics, scale-down fitting, and light-safe unit text
+    final semantic = VayaSemanticColors.of(context);
+    final activeColor = SpeedColorRamp.colorForSpeed(speedMps);
+    final unitColor = switch (SpeedColorRamp.bandForSpeed(speedMps)) {
+      SpeedBand.cruise => semantic.cobalt,
+      SpeedBand.brisk => semantic.emerald,
+      SpeedBand.spirited => semantic.warning,
+      SpeedBand.peak => semantic.peak,
+    };
+    final speedStr = UnitsFormatter.formatSpeed(
+      speedMps,
+      unit,
+      includeUnit: false,
+    );
+    final unitStr = UnitsFormatter.speedUnit(unit).toUpperCase();
+    final peakStr = UnitsFormatter.formatSpeed(maxSpeedMps, unit);
+    // Scale arc up to 240 km/h (66.7 m/s) or higher if user exceeds it.
+    final fullScaleMps = math.max(66.7, maxSpeedMps * 1.1);
+
+    final neu = VayaNeuTheme.of(context);
+    final innerSize = size * 0.72;
+
+    // Gene - Dec, 6, 2026: sculpt SpeedometerGauge as raised outer ring + sunken dial well
+    return Semantics(
+      label: 'Current speed $speedStr $unitStr, peak $peakStr',
+      excludeSemantics: true,
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [neu.convexStart, neu.convexEnd],
+          ),
+          border: Border.all(color: neu.rimColor.withValues(alpha: 0.4)),
+          boxShadow: [
+            BoxShadow(
+              color: neu.lightShadow.withValues(alpha: 0.65),
+              offset: const Offset(-4, -4),
+              blurRadius: 10,
+            ),
+            BoxShadow(
+              color: neu.darkShadow.withValues(alpha: 0.85),
+              offset: const Offset(5, 5),
+              blurRadius: 12,
+            ),
+          ],
+        ),
+        child: CustomPaint(
+          painter: _SpeedometerArcPainter(
+            progress: (speedMps / fullScaleMps).clamp(0.0, 1.0),
+            peakProgress: (maxSpeedMps / fullScaleMps).clamp(0.0, 1.0),
+            activeColor: activeColor,
+            trackColor: neu.inset,
+          ),
+          child: Center(
+            child: Container(
+              width: innerSize,
+              height: innerSize,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: neu.inset,
+                border: Border.all(color: neu.darkShadow.withValues(alpha: 0.5)),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(8),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        speedStr,
+                        style: VayaTypography.tabularStyle(
+                          Theme.of(context).textTheme.headlineLarge?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -1.2,
+                                height: 1.0,
+                              ),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        unitStr,
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                              color: unitColor,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 1.4,
+                            ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+  /*
+  @override
+  Widget build(BuildContext context) {
     // Gene - Dec, 6, 2026: remove unused scheme after switching to VayaNeuTheme
     // final scheme = Theme.of(context).colorScheme;
     final activeColor = SpeedColorRamp.colorForSpeed(speedMps);
@@ -108,6 +214,7 @@ class SpeedometerGauge extends StatelessWidget {
       ),
     );
   }
+  */
 }
 
 class _SpeedometerArcPainter extends CustomPainter {

@@ -38,11 +38,14 @@ class ProfileScreen extends ConsumerWidget {
             children: [
               TextField(
                 controller: nameCtrl,
+                autofocus: true,
+                textInputAction: TextInputAction.next,
                 decoration: const InputDecoration(labelText: 'Display Name'),
               ),
               const SizedBox(height: 10),
               TextField(
                 controller: userCtrl,
+                textInputAction: TextInputAction.next,
                 decoration: const InputDecoration(
                   labelText: 'Username',
                   prefixText: '@',
@@ -52,6 +55,7 @@ class ProfileScreen extends ConsumerWidget {
               TextField(
                 controller: bioCtrl,
                 maxLines: 2,
+                textInputAction: TextInputAction.done,
                 decoration: const InputDecoration(labelText: 'Bio'),
               ),
             ],
@@ -96,6 +100,7 @@ class ProfileScreen extends ConsumerWidget {
     final syncStatus = ref.watch(syncStatusProvider);
     final unit = ref.watch(appSettingsProvider).unitSystem;
     final scheme = Theme.of(context).colorScheme;
+    final semantic = VayaSemanticColors.of(context);
     final auth = ref.watch(authRepositoryProvider);
 
     return Scaffold(
@@ -190,7 +195,9 @@ class ProfileScreen extends ConsumerWidget {
                       ? UnitsFormatter.speedUnit(unit)
                       : null,
                   icon: Icons.bolt_rounded,
-                  accentColor: VayaColors.speedPeak,
+                  // Gene - Dec, 23, 2026: use light-safe semantic accents on KPI cards
+                  // accentColor: VayaColors.speedPeak,
+                  accentColor: semantic.peak,
                 ),
               ),
               const SizedBox(width: 10),
@@ -208,7 +215,8 @@ class ProfileScreen extends ConsumerWidget {
                       ? UnitsFormatter.distanceUnit(unit)
                       : null,
                   icon: Icons.emoji_events_rounded,
-                  accentColor: VayaColors.warning,
+                  // accentColor: VayaColors.warning,
+                  accentColor: semantic.warning,
                 ),
               ),
             ],
@@ -244,7 +252,8 @@ class ProfileScreen extends ConsumerWidget {
                       ? UnitsFormatter.altitudeUnit(unit)
                       : null,
                   icon: Icons.terrain_rounded,
-                  accentColor: VayaColors.success,
+                  // accentColor: VayaColors.success,
+                  accentColor: semantic.success,
                 ),
               ),
             ],
@@ -435,18 +444,45 @@ class _CloudSyncCard extends ConsumerWidget {
                 );
               },
             ),
+            // Gene - Dec, 23, 2026: forceRetry on manual sync and warn before signing out with pending changes
             Row(
               children: [
                 FilledButton.icon(
                   onPressed: syncStatus.phase == SyncEnginePhase.syncing
                       ? null
-                      : () => ref.read(syncStatusProvider.notifier).syncNow(),
+                      : () => ref
+                          .read(syncStatusProvider.notifier)
+                          .syncNow(forceRetry: true),
                   icon: const Icon(Icons.sync_rounded),
                   label: const Text('Sync Now'),
                 ),
                 const SizedBox(width: 10),
                 TextButton(
-                  onPressed: () => ref.read(authRepositoryProvider).signOut(),
+                  onPressed: () async {
+                    if (syncStatus.pendingCount > 0) {
+                      final proceed = await showDialog<bool>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          title: const Text('Unsynced changes'),
+                          content: Text(
+                            'You have ${syncStatus.pendingCount} unsynced item(s). Sign out anyway?',
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(ctx, false),
+                              child: const Text('Cancel'),
+                            ),
+                            FilledButton(
+                              onPressed: () => Navigator.pop(ctx, true),
+                              child: const Text('Sign Out'),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (proceed != true) return;
+                    }
+                    await ref.read(authRepositoryProvider).signOut();
+                  },
                   child: const Text('Sign Out'),
                 ),
               ],
