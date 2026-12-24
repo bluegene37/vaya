@@ -5,6 +5,7 @@ set -euo pipefail
 export CI=true
 export FLUTTER_SUPPRESS_ANALYTICS=true
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 EFFECTIVE_SUPABASE_URL="${SUPABASE_URL:-${NEXT_PUBLIC_SUPABASE_URL:-}}"
 EFFECTIVE_SUPABASE_KEY="${SUPABASE_ANON_KEY:-${SUPABASE_PUBLISHABLE_KEY:-${NEXT_PUBLIC_SUPABASE_ANON_KEY:-${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:-}}}}"
 
@@ -15,6 +16,11 @@ if [ -n "${VERCEL:-}" ] && [ "${ALLOW_UNCONFIGURED_SUPABASE:-0}" != "1" ]; then
     echo "Add SUPABASE_URL and SUPABASE_ANON_KEY in Vercel Project Settings -> Environment Variables." >&2
     exit 1
   fi
+fi
+
+# Gene - Dec, 24, 2026: reject insecure URLs or privileged keys before installing Flutter
+if [ -n "$EFFECTIVE_SUPABASE_URL" ] && [ -n "$EFFECTIVE_SUPABASE_KEY" ]; then
+  bash "$SCRIPT_DIR/validate_supabase_env.sh" "$EFFECTIVE_SUPABASE_URL" "$EFFECTIVE_SUPABASE_KEY"
 fi
 
 FLUTTER_VERSION="${FLUTTER_VERSION:-3.50.1}"

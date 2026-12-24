@@ -26,6 +26,9 @@ import 'package:vaya/core/widgets/neu_surface.dart';
 // Gene - Dec, 6, 2026: import VayaMapTileLayer for pure OpenStreetMap replay tiles
 import 'package:vaya/core/widgets/vaya_map_tile_layer.dart';
 import 'package:vaya/core/widgets/status_badge.dart';
+// Gene - Dec, 24, 2026: resolve private drive photos with Supabase auth headers
+import 'package:vaya/data/remote/supabase_client_provider.dart';
+import 'package:vaya/data/remote/supabase_media_helper.dart';
 import 'package:vaya/data/repositories/drive_repository.dart';
 import 'package:vaya/data/services/media_service.dart';
 import 'package:vaya/domain/models/drive.dart';
@@ -132,6 +135,14 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
   }
 
   void _previewPhoto({String? filePath, String? imageUrl}) {
+    // Gene - Dec, 24, 2026: resolve private bucket paths before rendering preview
+    final resolvedRemote = (filePath == null && imageUrl != null)
+        ? SupabaseMediaHelper.resolveForClient(
+            bucket: 'drive-photos',
+            rawRef: imageUrl,
+            client: ref.read(supabaseClientProvider),
+          )
+        : null;
     showDialog<void>(
       context: context,
       builder: (ctx) => Dialog(
@@ -142,7 +153,27 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
             InteractiveViewer(
               child: filePath != null
                   ? Image.file(File(filePath), fit: BoxFit.contain)
-                  : Image.network(imageUrl!, fit: BoxFit.contain),
+                  // : Image.network(imageUrl!, fit: BoxFit.contain),
+                  : (resolvedRemote != null
+                      ? Image.network(
+                          resolvedRemote.url,
+                          headers: resolvedRemote.headers,
+                          fit: BoxFit.contain,
+                          errorBuilder: (_, _, _) => const Center(
+                            child: Icon(
+                              Icons.broken_image_outlined,
+                              color: Colors.white70,
+                              size: 48,
+                            ),
+                          ),
+                        )
+                      : const Center(
+                          child: Icon(
+                            Icons.lock_outline_rounded,
+                            color: Colors.white70,
+                            size: 48,
+                          ),
+                        )),
             ),
             Positioned(
               top: 8,
@@ -1010,6 +1041,8 @@ class _AnalyticsCell extends StatelessWidget {
   }
 }
 
+// Gene - Dec, 24, 2026: switch to ConsumerWidget to resolve private drive photos with auth headers
+/*
 class _DrivePhotosSection extends StatelessWidget {
   const _DrivePhotosSection({
     required this.drive,
@@ -1039,6 +1072,47 @@ class _DrivePhotosSection extends StatelessWidget {
       final name = p.basename(Uri.tryParse(u)?.path ?? u);
       return !localNames.contains(name);
     }).toList();
+    final scheme = Theme.of(context).colorScheme;
+*/
+class _DrivePhotosSection extends ConsumerWidget {
+  const _DrivePhotosSection({
+    required this.drive,
+    required this.onAddCamera,
+    required this.onAddGallery,
+    required this.onRemoveLocal,
+    required this.onPreviewFile,
+    required this.onPreviewUrl,
+  });
+
+  final DriveRecord drive;
+  final VoidCallback onAddCamera;
+  final VoidCallback onAddGallery;
+  final ValueChanged<String> onRemoveLocal;
+  final ValueChanged<String> onPreviewFile;
+  final ValueChanged<String> onPreviewUrl;
+
+  // Gene - Dec, 23, 2026: dedupe remote photo URLs matching local filenames and fix tap targets
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final supabase = ref.watch(supabaseClientProvider);
+    final localFiles = drive.photoPaths
+        .where((path) => File(path).existsSync())
+        .toList();
+    final localNames = {for (final path in localFiles) p.basename(path)};
+    final remoteEntries = <(String, ResolvedRemoteImage)>[];
+    for (final u in drive.photoUrls) {
+      if (u.isEmpty) continue;
+      final name = p.basename(Uri.tryParse(u)?.path ?? u);
+      if (localNames.contains(name)) continue;
+      final resolved = SupabaseMediaHelper.resolveForClient(
+        bucket: 'drive-photos',
+        rawRef: u,
+        client: supabase,
+      );
+      if (resolved != null) {
+        remoteEntries.add((u, resolved));
+      }
+    }
     final scheme = Theme.of(context).colorScheme;
 
     return NeuSurface(
@@ -1078,7 +1152,7 @@ class _DrivePhotosSection extends StatelessWidget {
               ),
             ],
           ),
-          if (localFiles.isEmpty && remoteUrls.isEmpty)
+          if (localFiles.isEmpty && remoteEntries.isEmpty)
             Text(
               'No photos attached to this drive yet.',
               style: Theme.of(context)
@@ -1143,7 +1217,7 @@ class _DrivePhotosSection extends StatelessWidget {
                         ],
                       ),
                     ),
-                  for (final url in remoteUrls)
+                  for (final entry in remoteEntries)
                     Padding(
                       padding: const EdgeInsets.only(right: 10),
                       child: Semantics(
@@ -1151,11 +1225,12 @@ class _DrivePhotosSection extends StatelessWidget {
                         label: 'Preview synced drive photo',
                         child: InkWell(
                           borderRadius: BorderRadius.circular(12),
-                          onTap: () => onPreviewUrl(url),
+                          onTap: () => onPreviewUrl(entry.$1),
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(12),
                             child: Image.network(
-                              url,
+                              entry.$2.url,
+                              headers: entry.$2.headers,
                               width: 96,
                               height: 96,
                               fit: BoxFit.cover,

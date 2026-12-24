@@ -23,12 +23,84 @@ class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
 
   Future<void> _editProfile(BuildContext context, WidgetRef ref, DriverProfile profile) async {
+    final formKey = GlobalKey<FormState>();
+    final handleRegex = RegExp(r'^[a-zA-Z0-9_]{3,24}$');
     final nameCtrl = TextEditingController(text: profile.displayName);
     final userCtrl = TextEditingController(text: profile.username);
     final bioCtrl = TextEditingController(text: profile.bio ?? '');
 
     // Gene - Dec, 20, 2026: dispose dialog text controllers cleanly
+    // Gene - Dec, 24, 2026: validate profile fields before saving to match database constraints
     try {
+      final saved = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Edit Driver Profile'),
+          content: Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextFormField(
+                  controller: nameCtrl,
+                  autofocus: true,
+                  textInputAction: TextInputAction.next,
+                  maxLength: 80,
+                  decoration: const InputDecoration(labelText: 'Display Name'),
+                  validator: (v) {
+                    final trimmed = v?.trim() ?? '';
+                    if (trimmed.isEmpty) return 'Required';
+                    if (trimmed.length > 80) return 'Max 80 characters';
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: userCtrl,
+                  textInputAction: TextInputAction.next,
+                  maxLength: 24,
+                  decoration: const InputDecoration(
+                    labelText: 'Username',
+                    prefixText: '@',
+                  ),
+                  validator: (v) {
+                    final trimmed = v?.trim() ?? '';
+                    if (!handleRegex.hasMatch(trimmed)) {
+                      return 'Use 3-24 letters, numbers, or _';
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: bioCtrl,
+                  maxLines: 2,
+                  maxLength: 500,
+                  textInputAction: TextInputAction.done,
+                  decoration: const InputDecoration(labelText: 'Bio'),
+                  validator: (v) =>
+                      (v?.trim().length ?? 0) > 500 ? 'Max 500 characters' : null,
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (!formKey.currentState!.validate()) return;
+                Navigator.pop(ctx, true);
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      );
+
+      /*
       final saved = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -72,16 +144,13 @@ class ProfileScreen extends ConsumerWidget {
           ],
         ),
       );
+      */
 
       if (saved == true) {
         await ref.read(authRepositoryProvider).updateProfile(
               current: profile,
-              displayName: nameCtrl.text.trim().isEmpty
-                  ? profile.displayName
-                  : nameCtrl.text,
-              username: userCtrl.text.trim().isEmpty
-                  ? profile.username
-                  : userCtrl.text,
+              displayName: nameCtrl.text,
+              username: userCtrl.text,
               bio: bioCtrl.text,
             );
       }

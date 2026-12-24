@@ -100,7 +100,10 @@ class _AuthSheetState extends ConsumerState<AuthSheet> {
       await ref.read(authRepositoryProvider).sendPasswordReset(email);
       if (mounted) {
         setState(() {
-          _infoMessage = 'Password reset link sent to $email.';
+          // Gene - Dec, 24, 2026: avoid confirming whether an email has an account
+          // _infoMessage = 'Password reset link sent to $email.';
+          _infoMessage =
+              'If an account exists for $email, a password reset link has been sent.';
         });
       }
     } catch (e) {

@@ -27,6 +27,11 @@ if [ -z "$EFFECTIVE_SUPABASE_URL" ] && [ -z "$EFFECTIVE_SUPABASE_KEY" ]; then
   echo "Warning: SUPABASE_URL and SUPABASE_ANON_KEY are not set; build will show the unconfigured setup screen." >&2
 fi
 
+# Gene - Dec, 24, 2026: reject insecure URLs or privileged keys before compiling web bundle
+if [ -n "$EFFECTIVE_SUPABASE_URL" ] && [ -n "$EFFECTIVE_SUPABASE_KEY" ]; then
+  bash "$SCRIPT_DIR/validate_supabase_env.sh" "$EFFECTIVE_SUPABASE_URL" "$EFFECTIVE_SUPABASE_KEY"
+fi
+
 if command -v flutter >/dev/null 2>&1; then
   FLUTTER_BIN="$(command -v flutter)"
 elif [ -x "$FLUTTER_DIR/bin/flutter" ]; then

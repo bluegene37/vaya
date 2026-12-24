@@ -525,7 +525,10 @@ class _AdminSignInViewState extends ConsumerState<_AdminSignInView> {
       await ref.read(adminSessionProvider.notifier).resetPassword(email);
       if (mounted) {
         setState(() {
-          _infoMessage = 'Password reset link sent to $email.';
+          // Gene - Dec, 24, 2026: avoid confirming whether an email has an account
+          // _infoMessage = 'Password reset link sent to $email.';
+          _infoMessage =
+              'If an account exists for $email, a password reset link has been sent.';
         });
       }
     } catch (e) {

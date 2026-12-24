@@ -69,6 +69,10 @@ Future<void> main() async {
       await Supabase.initialize(
         url: AppEnv.supabaseUrl,
         publishableKey: AppEnv.supabaseAnonKey,
+        // Gene - Dec, 24, 2026: explicitly keep PKCE auth flow enabled
+        authOptions: const FlutterAuthClientOptions(
+          authFlowType: AuthFlowType.pkce,
+        ),
       );
       AppEnv.markSupabaseInitialized(true);
     } catch (e, st) {
@@ -80,6 +84,13 @@ Future<void> main() async {
         st,
       );
     }
+  } else if (AppEnv.hasSupabaseDefines) {
+    // Gene - Dec, 24, 2026: fail closed without logging key values when env config is unsafe
+    AppEnv.markSupabaseInitialized(false);
+    AppLogger.error(
+      'Bootstrap',
+      'Supabase config rejected: URL must use HTTPS and key must be a public anon or publishable key; running offline',
+    );
   }
 
   final prefs = await SharedPreferences.getInstance();

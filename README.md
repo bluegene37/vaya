@@ -111,7 +111,10 @@ flutter run
 
 ### 3. Enable Supabase Cloud Sync (Optional)
 
-1. Apply [`supabase/migrations/0001_initial_schema.sql`](supabase/migrations/0001_initial_schema.sql) and [`supabase/migrations/0002_production_hardening.sql`](supabase/migrations/0002_production_hardening.sql) to your Supabase project (see [`supabase/README.md`](supabase/README.md)).
+<!-- Gene - Dec, 24, 2026: include 0003_security_hardening.sql and config push in setup docs -->
+<!-- 1. Apply [`supabase/migrations/0001_initial_schema.sql`](supabase/migrations/0001_initial_schema.sql) and [`supabase/migrations/0002_production_hardening.sql`](supabase/migrations/0002_production_hardening.sql) to your Supabase project (see [`supabase/README.md`](supabase/README.md)). -->
+1. Apply [`supabase/migrations/0001_initial_schema.sql`](supabase/migrations/0001_initial_schema.sql), [`supabase/migrations/0002_production_hardening.sql`](supabase/migrations/0002_production_hardening.sql), and [`supabase/migrations/0003_security_hardening.sql`](supabase/migrations/0003_security_hardening.sql) to your Supabase project, then push auth settings with `supabase config push` (see [`supabase/README.md`](supabase/README.md)).
+   Make sure the project is active (unpaused), and enable **Leaked Password Protection**, **SSL Enforcement**, and your production **Redirect URLs** in the Supabase Dashboard.
 2. Grant an admin role in the Supabase SQL Editor for Web Admin Console access:
 
 ```sql

@@ -85,7 +85,9 @@ class SupabaseSyncService {
           file,
           fileOptions: const FileOptions(upsert: true),
         );
-    return _client.storage.from('vehicle-photos').getPublicUrl(storagePath);
+    // Gene - Dec, 24, 2026: store private bucket path instead of public URL
+    // return _client.storage.from('vehicle-photos').getPublicUrl(storagePath);
+    return storagePath;
   }
 
   Future<void> upsertVehicle(Vehicle vehicle, {String? photoUrl}) async {
@@ -163,8 +165,10 @@ class SupabaseSyncService {
             file,
             fileOptions: const FileOptions(upsert: true),
           );
-      final uploadedUrl =
-          _client.storage.from('drive-photos').getPublicUrl(storagePath);
+      // Gene - Dec, 24, 2026: store private bucket path instead of public URL
+      // final uploadedUrl =
+      //     _client.storage.from('drive-photos').getPublicUrl(storagePath);
+      final uploadedUrl = storagePath;
       if (seenUrls.add(uploadedUrl)) result.add(uploadedUrl);
     }
 
