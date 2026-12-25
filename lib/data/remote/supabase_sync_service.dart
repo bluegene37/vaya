@@ -305,4 +305,27 @@ class SupabaseSyncService {
       );
     }).toList();
   }
+
+  // Gene - Dec, 25, 2026: remove all user-owned storage files before deleting an account
+  Future<void> deleteUserStorageFolder(String userId) async {
+    await _purgeBucketPrefix('vehicle-photos', userId);
+    await _purgeBucketPrefix('drive-photos', userId);
+  }
+
+  Future<void> _purgeBucketPrefix(String bucket, String prefix) async {
+    final entries = await _client.storage.from(bucket).list(path: prefix);
+    final filePaths = <String>[];
+    for (final entry in entries) {
+      final fullPath = '$prefix/${entry.name}';
+      if (entry.id == null) {
+        // Subfolder (e.g. drive-photos/<userId>/<driveId>/...).
+        await _purgeBucketPrefix(bucket, fullPath);
+      } else {
+        filePaths.add(fullPath);
+      }
+    }
+    if (filePaths.isNotEmpty) {
+      await _client.storage.from(bucket).remove(filePaths);
+    }
+  }
 }

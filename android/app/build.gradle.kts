@@ -20,11 +20,40 @@ val releaseKeyAlias = keystoreProperties.getProperty("keyAlias")
     ?: System.getenv("VAYA_KEY_ALIAS")
 val releaseKeyPassword = keystoreProperties.getProperty("keyPassword")
     ?: System.getenv("VAYA_KEY_PASSWORD")
+// Gene - Dec, 25, 2026: fail release builds on CI or partial signing input instead of silently falling back to debug
+val hasAnyReleaseSigningInput = keystorePropertiesFile.exists() ||
+    !releaseStoreFilePath.isNullOrBlank() ||
+    !releaseStorePassword.isNullOrBlank() ||
+    !releaseKeyAlias.isNullOrBlank() ||
+    !releaseKeyPassword.isNullOrBlank()
+val allowDebugFallbackOnCi = System.getenv("VAYA_ALLOW_DEBUG_SIGNING") == "1"
+val requireReleaseSigning =
+    (System.getenv("CI") == "true" && !allowDebugFallbackOnCi) ||
+    System.getenv("VAYA_REQUIRE_RELEASE_SIGNING") == "true" ||
+    hasAnyReleaseSigningInput
+
 val hasReleaseSigning = !releaseStoreFilePath.isNullOrBlank() &&
     !releaseStorePassword.isNullOrBlank() &&
     !releaseKeyAlias.isNullOrBlank() &&
     !releaseKeyPassword.isNullOrBlank() &&
     file(releaseStoreFilePath).exists()
+
+if (requireReleaseSigning && !hasReleaseSigning) {
+    val requestedTasks = gradle.startParameter.taskNames.joinToString(" ").lowercase()
+    if (requestedTasks.contains("release") || requestedTasks.contains("bundle")) {
+        throw GradleException(
+            "Release signing is required or partially configured, but keystore properties/file are missing. " +
+                "Set android/key.properties or VAYA_KEYSTORE_PATH, VAYA_KEYSTORE_PASSWORD, VAYA_KEY_ALIAS, and VAYA_KEY_PASSWORD."
+        )
+    }
+}
+/*
+val hasReleaseSigning = !releaseStoreFilePath.isNullOrBlank() &&
+    !releaseStorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank() &&
+    file(releaseStoreFilePath).exists()
+*/
 
 android {
     namespace = "com.vaya.vaya"

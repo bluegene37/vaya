@@ -107,8 +107,25 @@ void main() {
     await notifier.startRecording(simulated: true);
     expect(container.read(recorderProvider).status, RecorderStatus.recording);
 
+    // Gene - Dec, 25, 2026: wait deterministically for 10 fixes instead of a fixed wall-clock sleep
+    /*
     // Wait for simulated points to stream in.
     await Future<void>.delayed(const Duration(milliseconds: 260));
+    final activeState = container.read(recorderProvider);
+    expect(activeState.livePoints.length, greaterThanOrEqualTo(10));
+    */
+    final tenPointsReady = Completer<void>();
+    final sub = container.listen<RecorderState>(
+      recorderProvider,
+      (_, next) {
+        if (next.livePoints.length >= 10 && !tenPointsReady.isCompleted) {
+          tenPointsReady.complete();
+        }
+      },
+      fireImmediately: true,
+    );
+    await tenPointsReady.future.timeout(const Duration(seconds: 5));
+    sub.close();
     final activeState = container.read(recorderProvider);
     expect(activeState.livePoints.length, greaterThanOrEqualTo(10));
     expect(activeState.distanceM, greaterThan(0));

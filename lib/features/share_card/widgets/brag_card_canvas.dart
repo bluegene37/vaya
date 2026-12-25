@@ -8,6 +8,8 @@ import 'package:vaya/core/utils/units_formatter.dart';
 import 'package:vaya/core/widgets/route_thumbnail_painter.dart';
 // Gene - Dec, 6, 2026: import Vaya logo mark for brag cards
 import 'package:vaya/core/widgets/vaya_logo_mark.dart';
+// Gene - Dec, 25, 2026: support remote synced cover photos on secondary devices
+import 'package:vaya/data/remote/supabase_media_helper.dart';
 import 'package:vaya/domain/models/drive.dart';
 import 'package:vaya/domain/models/enums.dart';
 import 'package:vaya/domain/models/vehicle.dart';
@@ -39,6 +41,7 @@ class BragCardCanvas extends StatelessWidget {
     required this.template,
     required this.aspectRatio,
     this.backgroundPhotoPath,
+    this.backgroundRemoteImage,
     this.showTopSpeed = true,
     this.showAvgSpeed = true,
     this.showVehicle = true,
@@ -54,6 +57,7 @@ class BragCardCanvas extends StatelessWidget {
   final BragTemplate template;
   final BragAspectRatio aspectRatio;
   final String? backgroundPhotoPath;
+  final ResolvedRemoteImage? backgroundRemoteImage;
   final bool showTopSpeed;
   final bool showAvgSpeed;
   final bool showVehicle;
@@ -64,9 +68,13 @@ class BragCardCanvas extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isTransparent = template == BragTemplate.transparentSticker;
-    final hasPhoto = template == BragTemplate.carbonPoster &&
+    final hasLocalPhoto = template == BragTemplate.carbonPoster &&
         backgroundPhotoPath != null &&
         File(backgroundPhotoPath!).existsSync();
+    final hasRemotePhoto = template == BragTemplate.carbonPoster &&
+        !hasLocalPhoto &&
+        backgroundRemoteImage != null;
+    final hasPhoto = hasLocalPhoto || hasRemotePhoto;
 
     final dateStr = DateFormat('MMM d, y').format(drive.startedAt.toLocal());
     final durationStr = UnitsFormatter.formatDuration(
@@ -74,9 +82,12 @@ class BragCardCanvas extends StatelessWidget {
     );
 
     // Gene - Dec, 23, 2026: clamp text scale inside fixed-aspect export card and add summary label
+    // Gene - Dec, 25, 2026: include duration, avg speed, and climb in card semantics summary
     final cardSummary =
-        'Brag card preview for ${drive.title}, ${UnitsFormatter.formatDistance(drive.distanceMeters, unit)}'
+        'Brag card preview for ${drive.title}, ${UnitsFormatter.formatDistance(drive.distanceMeters, unit)}, duration $durationStr'
         '${showTopSpeed ? ', peak ${UnitsFormatter.formatSpeed(drive.maxSpeedMps, unit)}' : ''}'
+        '${showAvgSpeed ? ', average ${UnitsFormatter.formatSpeed(drive.avgSpeedMps, unit)}' : ''}'
+        '${showElevation ? ', climb ${UnitsFormatter.formatAltitude(drive.elevationGainM, unit)}' : ''}'
         '${showVehicle && vehicle != null ? ', ${vehicle!.fullModelName}' : ''}.';
 
     // Gene - Dec, 23, 2026: scale fixed 340px design canvas inside AspectRatio so small screens never overflow
@@ -112,14 +123,23 @@ class BragCardCanvas extends StatelessWidget {
                           Color(0xFF171B22),
                         ],
                       ),
-                image: hasPhoto
+                image: hasLocalPhoto
                     ? DecorationImage(
                         image: FileImage(File(backgroundPhotoPath!)),
                         fit: BoxFit.cover,
                       )
-                    : null,
+                    : (hasRemotePhoto
+                        ? DecorationImage(
+                            image: NetworkImage(
+                              backgroundRemoteImage!.url,
+                              headers: backgroundRemoteImage!.headers,
+                            ),
+                            fit: BoxFit.cover,
+                          )
+                        : null),
               ),
               child: Container(
+                // Gene - Dec, 25, 2026: darken carbonPoster top scrim so white header text stays >= 4.5:1 over bright skies
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(isTransparent ? 0 : 24),
                   gradient: hasPhoto
@@ -127,8 +147,8 @@ class BragCardCanvas extends StatelessWidget {
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
                           colors: [
-                            Colors.black.withValues(alpha: 0.35),
-                            Colors.black.withValues(alpha: 0.88),
+                            Colors.black.withValues(alpha: 0.68),
+                            Colors.black.withValues(alpha: 0.90),
                           ],
                         )
                       : null,
@@ -210,7 +230,8 @@ class BragCardCanvas extends StatelessWidget {
                           Icon(
                             vehicle!.type.icon,
                             size: 14,
-                            color: VayaColors.electricCobalt,
+                            // Gene - Dec, 25, 2026: brighten cobalt label to pass 4.5:1 on dark sticker backdrop
+                            color: VayaSemanticColors.dark.cobalt,
                           ),
                           const SizedBox(width: 6),
                           Expanded(
@@ -218,8 +239,8 @@ class BragCardCanvas extends StatelessWidget {
                               vehicle!.fullModelName,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: VayaColors.electricCobalt,
+                              style: TextStyle(
+                                color: VayaSemanticColors.dark.cobalt,
                                 fontSize: 12,
                                 fontWeight: FontWeight.w700,
                               ),

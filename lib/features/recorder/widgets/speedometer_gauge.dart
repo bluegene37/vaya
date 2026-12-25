@@ -24,8 +24,12 @@ class SpeedometerGauge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Gene - Dec, 23, 2026: add semantics, scale-down fitting, and light-safe unit text
+    // Gene - Dec, 25, 2026: use light-safe arc/peak colors and >= 3:1 outline track stroke
+    final brightness = Theme.of(context).brightness;
+    final scheme = Theme.of(context).colorScheme;
     final semantic = VayaSemanticColors.of(context);
-    final activeColor = SpeedColorRamp.colorForSpeed(speedMps);
+    final activeColor =
+        SpeedColorRamp.colorForSpeed(speedMps, brightness: brightness);
     final unitColor = switch (SpeedColorRamp.bandForSpeed(speedMps)) {
       SpeedBand.cruise => semantic.cobalt,
       SpeedBand.brisk => semantic.emerald,
@@ -78,7 +82,8 @@ class SpeedometerGauge extends StatelessWidget {
             progress: (speedMps / fullScaleMps).clamp(0.0, 1.0),
             peakProgress: (maxSpeedMps / fullScaleMps).clamp(0.0, 1.0),
             activeColor: activeColor,
-            trackColor: neu.inset,
+            trackColor: scheme.outline,
+            peakColor: semantic.peak,
           ),
           child: Center(
             child: Container(
@@ -223,12 +228,14 @@ class _SpeedometerArcPainter extends CustomPainter {
     required this.peakProgress,
     required this.activeColor,
     required this.trackColor,
+    required this.peakColor,
   });
 
   final double progress;
   final double peakProgress;
   final Color activeColor;
   final Color trackColor;
+  final Color peakColor;
 
   static const _startAngle = 150.0 * (math.pi / 180.0);
   static const _totalSweep = 240.0 * (math.pi / 180.0);
@@ -271,7 +278,7 @@ class _SpeedometerArcPainter extends CustomPainter {
       canvas.drawCircle(
         marker,
         4.5,
-        Paint()..color = VayaColors.speedPeak,
+        Paint()..color = peakColor,
       );
     }
   }
@@ -280,6 +287,8 @@ class _SpeedometerArcPainter extends CustomPainter {
   bool shouldRepaint(covariant _SpeedometerArcPainter oldDelegate) {
     return oldDelegate.progress != progress ||
         oldDelegate.peakProgress != peakProgress ||
-        oldDelegate.activeColor != activeColor;
+        oldDelegate.activeColor != activeColor ||
+        oldDelegate.trackColor != trackColor ||
+        oldDelegate.peakColor != peakColor;
   }
 }

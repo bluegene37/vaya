@@ -1,8 +1,9 @@
 import 'package:vaya/domain/models/enums.dart';
 
+// Gene - Dec, 25, 2026: guard formatters against NaN and Infinity GPS inputs
 abstract final class UnitsFormatter {
   static double speedValue(double speedMps, UnitSystem unit) {
-    final safe = speedMps < 0 ? 0.0 : speedMps;
+    final safe = !speedMps.isFinite || speedMps < 0 ? 0.0 : speedMps;
     return unit == UnitSystem.metric ? safe * 3.6 : safe * 2.23693629;
   }
 
@@ -20,7 +21,7 @@ abstract final class UnitsFormatter {
   }
 
   static double distanceValue(double meters, UnitSystem unit) {
-    final safe = meters < 0 ? 0.0 : meters;
+    final safe = !meters.isFinite || meters < 0 ? 0.0 : meters;
     return unit == UnitSystem.metric ? safe / 1000.0 : safe / 1609.344;
   }
 
@@ -46,7 +47,8 @@ abstract final class UnitsFormatter {
     UnitSystem unit, {
     bool includeUnit = true,
   }) {
-    final val = unit == UnitSystem.metric ? meters : meters * 3.28084;
+    final safe = meters.isFinite ? meters : 0.0;
+    final val = unit == UnitSystem.metric ? safe : safe * 3.28084;
     final formatted = val.round().toString();
     return includeUnit ? '$formatted ${altitudeUnit(unit)}' : formatted;
   }
@@ -67,7 +69,7 @@ abstract final class UnitsFormatter {
 
   // Gene - Dec, 20, 2026: add compass heading and G-force formatters for HUD and analytics
   static String formatCompassHeading(double headingDeg) {
-    if (headingDeg.isNaN || headingDeg < 0) return '--';
+    if (!headingDeg.isFinite || headingDeg < 0) return '--';
     const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
     final normalized = ((headingDeg % 360) + 360) % 360;
     final idx = ((normalized + 22.5) ~/ 45) % 8;
@@ -75,6 +77,7 @@ abstract final class UnitsFormatter {
   }
 
   static String formatGForce(double g) {
-    return '${g.abs().toStringAsFixed(2)}G';
+    final safe = g.isFinite ? g.abs() : 0.0;
+    return '${safe.toStringAsFixed(2)}G';
   }
 }

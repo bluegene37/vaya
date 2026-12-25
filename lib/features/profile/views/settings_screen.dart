@@ -2,6 +2,8 @@
 // import 'package:flutter/material.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+// Gene - Dec, 25, 2026: show privacy policy and terms disclosure in settings
+import 'package:vaya/core/config/app_env.dart';
 import 'package:vaya/core/providers/settings_providers.dart';
 // Gene - Dec, 8, 2026: import VayaLogoMark for About Vaya tile and dialog
 import 'package:vaya/core/widgets/vaya_logo_mark.dart';
@@ -186,8 +188,48 @@ class SettingsScreen extends ConsumerWidget {
                 ),
             ],
           ),
-          // Gene - Dec, 8, 2026: add About Vaya branding tile and dialog
+          // Gene - Dec, 25, 2026: add privacy policy and terms dialog required for store review
           const Divider(height: 28),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.privacy_tip_outlined),
+            title: const Text('Privacy Policy & Terms'),
+            subtitle: const Text('How Vaya handles GPS, photos, and cloud data'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => showDialog<void>(
+              context: context,
+              builder: (ctx) => AlertDialog(
+                title: const Text('Privacy Policy & Terms'),
+                content: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Vaya records precise GPS location only while you actively record a drive. Garage details, route traces, and photos stay on your device in Guest Mode unless you sign in to Vaya Cloud.',
+                      ),
+                      const SizedBox(height: 10),
+                      const Text(
+                        'Cloud data is stored privately under your account and you can delete your cloud account and uploaded photos anytime from the Profile tab.',
+                      ),
+                      const SizedBox(height: 12),
+                      SelectableText('Privacy Policy: ${AppEnv.privacyPolicyUrl}'),
+                      const SizedBox(height: 4),
+                      SelectableText('Terms of Service: ${AppEnv.termsUrl}'),
+                    ],
+                  ),
+                ),
+                actions: [
+                  FilledButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('Close'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          // Gene - Dec, 8, 2026: add About Vaya branding tile and dialog
+          const Divider(height: 16),
           ListTile(
             // Gene - Dec, 23, 2026: skip redundant logo label next to Vaya title
             leading: const VayaLogoMark(
@@ -202,7 +244,12 @@ class SettingsScreen extends ConsumerWidget {
               context: context,
               applicationName: 'Vaya',
               applicationVersion: '1.0.0',
-              applicationIcon: const VayaLogoMark(size: 48, borderRadius: 12),
+              // Gene - Dec, 25, 2026: avoid duplicate logo readout next to AboutDialog title
+              applicationIcon: const VayaLogoMark(
+                size: 48,
+                borderRadius: 12,
+                excludeFromSemantics: true,
+              ),
               children: const [
                 Text(
                   'Offline-first driving and riding telemetry, personal garage, and brag card studio.',

@@ -1,11 +1,17 @@
 import 'dart:async';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:vaya/data/services/location_tracker_service.dart';
+// Gene - Dec, 25, 2026: map media permission/size errors and Postgres check violations
+import 'package:vaya/data/services/media_service.dart';
 
 // Gene - Dec, 23, 2026: turn raw exceptions into short user-facing messages
 abstract final class ErrorMapper {
   static String friendlyMessage(Object error) {
     if (error is LocationTrackerException) {
+      return error.message;
+    }
+
+    if (error is MediaServiceException) {
       return error.message;
     }
 
@@ -41,7 +47,13 @@ abstract final class ErrorMapper {
         if (error.message.toLowerCase().contains('username')) {
           return 'That username is already taken.';
         }
+        if (error.message.toLowerCase().contains('primary')) {
+          return 'Primary vehicle conflict while syncing. Tap Sync Now to retry.';
+        }
         return 'That record already exists.';
+      }
+      if (error.code == '23514') {
+        return 'Some details exceed the allowed length or range. Check your inputs and try again.';
       }
       if (error.code == '42501') {
         return 'You do not have permission for this action.';

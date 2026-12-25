@@ -19,6 +19,8 @@ class NeuSurface extends StatefulWidget {
     // Gene - Dec, 23, 2026: optional button semantics for tappable cards
     this.semanticsLabel,
     this.semanticsSelected,
+    // Gene - Dec, 25, 2026: exclude child semantics when card label summarizes the whole card
+    this.excludeSemantics = false,
   });
 
   final Widget child;
@@ -33,6 +35,7 @@ class NeuSurface extends StatefulWidget {
   final Clip clipBehavior;
   final String? semanticsLabel;
   final bool? semanticsSelected;
+  final bool excludeSemantics;
 
   @override
   State<NeuSurface> createState() => _NeuSurfaceState();
@@ -40,6 +43,7 @@ class NeuSurface extends StatefulWidget {
 
 class _NeuSurfaceState extends State<NeuSurface> {
   bool _pressed = false;
+  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
@@ -136,6 +140,7 @@ class _NeuSurfaceState extends State<NeuSurface> {
     }
     */
     if (widget.onTap != null) {
+      final focusColor = Theme.of(context).colorScheme.primary;
       content = AnimatedScale(
         scale: _pressed ? 0.985 : 1.0,
         duration: const Duration(milliseconds: 140),
@@ -144,15 +149,27 @@ class _NeuSurfaceState extends State<NeuSurface> {
           button: true,
           label: widget.semanticsLabel,
           selected: widget.semanticsSelected,
+          excludeSemantics: widget.excludeSemantics,
           child: Material(
             type: MaterialType.transparency,
             child: InkWell(
               borderRadius: radius,
+              onFocusChange: (focused) {
+                if (_focused != focused) setState(() => _focused = focused);
+              },
               onHighlightChanged: (v) {
                 if (_pressed != v) setState(() => _pressed = v);
               },
               onTap: widget.onTap,
-              child: content,
+              child: Container(
+                foregroundDecoration: _focused
+                    ? BoxDecoration(
+                        borderRadius: radius,
+                        border: Border.all(color: focusColor, width: 2.5),
+                      )
+                    : null,
+                child: content,
+              ),
             ),
           ),
         ),
@@ -228,6 +245,7 @@ class NeuButton extends StatefulWidget {
 
 class _NeuButtonState extends State<NeuButton> {
   bool _pressed = false;
+  bool _focused = false;
 
   // Gene - Dec, 23, 2026: fix light button contrast, 48dp target, focus ring, and disabled colors
   @override
@@ -272,6 +290,9 @@ class _NeuButtonState extends State<NeuButton> {
           type: MaterialType.transparency,
           child: InkWell(
             borderRadius: BorderRadius.circular(14),
+            onFocusChange: (focused) {
+              if (_focused != focused) setState(() => _focused = focused);
+            },
             onHighlightChanged: enabled
                 ? (v) {
                     if (_pressed != v) setState(() => _pressed = v);
@@ -286,9 +307,12 @@ class _NeuButtonState extends State<NeuButton> {
                 borderRadius: BorderRadius.circular(14),
                 gradient: gradient,
                 border: Border.all(
-                  color: widget.isPrimary && enabled
-                      ? Colors.white.withValues(alpha: 0.25)
-                      : neu.rimColor.withValues(alpha: 0.45),
+                  color: _focused
+                      ? (widget.isPrimary ? scheme.onSurface : scheme.primary)
+                      : (widget.isPrimary && enabled
+                          ? Colors.white.withValues(alpha: 0.25)
+                          : neu.rimColor.withValues(alpha: 0.45)),
+                  width: _focused ? 2.5 : 1.0,
                 ),
                 boxShadow: _pressed || !enabled
                     ? null

@@ -14,6 +14,8 @@ class RouteThumbnailPainter extends CustomPainter {
     this.showGrid = true,
     this.monochromeColor,
     this.gridColor,
+    // Gene - Dec, 25, 2026: use light-safe speed ramp and pins on light cards
+    this.brightness = Brightness.dark,
   });
 
   final List<TelemetrySample> samples;
@@ -21,6 +23,7 @@ class RouteThumbnailPainter extends CustomPainter {
   final bool showGrid;
   final Color? monochromeColor;
   final Color? gridColor;
+  final Brightness brightness;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -82,8 +85,11 @@ class RouteThumbnailPainter extends CustomPainter {
     var prev = project(samples.first);
     for (var i = 1; i < samples.length; i++) {
       final next = project(samples[i]);
-      paint.color =
-          monochromeColor ?? SpeedColorRamp.colorForSpeed(samples[i].speedMps);
+      paint.color = monochromeColor ??
+          SpeedColorRamp.colorForSpeed(
+            samples[i].speedMps,
+            brightness: brightness,
+          );
       canvas.drawLine(prev, next, paint);
       prev = next;
     }
@@ -92,28 +98,21 @@ class RouteThumbnailPainter extends CustomPainter {
     final endPt = project(samples.last);
     final markerRadius = strokeWidth * 1.3;
 
-    // Gene - Dec, 6, 2026: replace Strava orange end marker with Vaya Electric Emerald and Cobalt
-    /*
+    final startColor = brightness == Brightness.dark
+        ? VayaColors.electricCobalt
+        : VayaSemanticColors.light.cobalt;
+    final endColor = brightness == Brightness.dark
+        ? VayaColors.electricEmerald
+        : VayaSemanticColors.light.emerald;
     canvas.drawCircle(
       startPt,
       markerRadius,
-      Paint()..color = const Color(0xFF22C55E),
+      Paint()..color = startColor,
     );
     canvas.drawCircle(
       endPt,
       markerRadius,
-      Paint()..color = const Color(0xFFFF4D1A),
-    );
-    */
-    canvas.drawCircle(
-      startPt,
-      markerRadius,
-      Paint()..color = VayaColors.electricCobalt,
-    );
-    canvas.drawCircle(
-      endPt,
-      markerRadius,
-      Paint()..color = VayaColors.electricEmerald,
+      Paint()..color = endColor,
     );
   }
 
@@ -124,7 +123,8 @@ class RouteThumbnailPainter extends CustomPainter {
         oldDelegate.strokeWidth != strokeWidth ||
         oldDelegate.monochromeColor != monochromeColor ||
         oldDelegate.showGrid != showGrid ||
-        oldDelegate.gridColor != gridColor;
+        oldDelegate.gridColor != gridColor ||
+        oldDelegate.brightness != brightness;
   }
   /*
   @override

@@ -79,6 +79,11 @@ class SyncRepository {
     return raw == null ? null : DateTime.tryParse(raw)?.toUtc();
   }
 
+  // Gene - Dec, 25, 2026: clear sync watermark when signing out or deleting an account
+  Future<void> clearLastSynced(String userId) async {
+    await _prefs.remove('$_kLastSyncedPrefix$userId');
+  }
+
   // Gene - Dec, 23, 2026: isolate users, cap retries, pull profile, and use server watermark
   static const int maxAutoRetries = 5;
 
@@ -90,7 +95,29 @@ class SyncRepository {
     final failedVehicleIds = <String>{};
 
     // 1. Push pending outbox items in dependency order.
-    final pending = await _db.syncOutboxDao.getPendingOrdered();
+    // Gene - Dec, 25, 2026: push non-primary and deleted vehicles before active primary vehicles
+    final rawPending = await _db.syncOutboxDao.getPendingOrdered();
+    final vehiclePrimaryFlag = <String, bool>{};
+    for (final item in rawPending) {
+      if (item.entityType == 'vehicle') {
+        final v = await _db.vehiclesDao.getById(item.entityId);
+        vehiclePrimaryFlag[item.entityId] =
+            v != null && v.isPrimary && v.deletedAt == null;
+      }
+    }
+    const entityPriority = {'profile': 0, 'vehicle': 1, 'drive': 2};
+    final pending = List<SyncOutboxRow>.from(rawPending)
+      ..sort((a, b) {
+        final pa = entityPriority[a.entityType] ?? 9;
+        final pb = entityPriority[b.entityType] ?? 9;
+        if (pa != pb) return pa.compareTo(pb);
+        if (a.entityType == 'vehicle' && b.entityType == 'vehicle') {
+          final aPrim = (vehiclePrimaryFlag[a.entityId] ?? false) ? 1 : 0;
+          final bPrim = (vehiclePrimaryFlag[b.entityId] ?? false) ? 1 : 0;
+          if (aPrim != bPrim) return aPrim.compareTo(bPrim);
+        }
+        return a.createdAt.compareTo(b.createdAt);
+      });
     for (final item in pending) {
       if (!forceRetry && item.retryCount >= maxAutoRetries) {
         continue;
@@ -316,7 +343,9 @@ final syncRepositoryProvider = Provider<SyncRepository>((ref) {
 
 class SyncStatusNotifier extends Notifier<SyncStatusSnapshot> {
   StreamSubscription<int>? _outboxSub;
+  StreamSubscription<int>? _freshOutboxSub;
   StreamSubscription<List<ConnectivityResult>>? _connSub;
+  Timer? _autoSyncDebounce;
   bool _syncRunning = false;
 
   @override
@@ -327,29 +356,48 @@ class SyncStatusNotifier extends Notifier<SyncStatusSnapshot> {
     final repo = ref.watch(syncRepositoryProvider);
 
     _outboxSub?.cancel();
+    _freshOutboxSub?.cancel();
+    _autoSyncDebounce?.cancel();
+
+    // Gene - Dec, 25, 2026: guard async listeners and auto-sync timer against firing after provider disposal
+    var disposed = false;
+
+    // Gene - Dec, 25, 2026: scope outbox count to active user and auto-sync new edits while online
+    /*
     _outboxSub = db.syncOutboxDao.watchPendingCount().listen((count) {
       state = state.copyWith(pendingCount: count);
     });
+    */
+    if (userId != DriverProfile.guestId) {
+      _outboxSub =
+          db.syncOutboxDao.watchPendingCountForUser(userId).listen((count) {
+        if (disposed) return;
+        state = state.copyWith(pendingCount: count);
+      });
+    } else {
+      _outboxSub = null;
+    }
 
     _connSub?.cancel();
-    // Gene - Dec, 6, 2026: skip connectivity channel when Supabase is unconfigured or in guest mode
-    /*
-    _connSub = Connectivity().onConnectivityChanged.listen((results) {
-      final online = results.any((r) => r != ConnectivityResult.none);
-      if (online &&
-          supabase != null &&
-          userId != DriverProfile.guestId &&
-          !_syncRunning) {
-        unawaited(syncNow());
-      } else if (!online &&
-          supabase != null &&
-          userId != DriverProfile.guestId) {
-        state = state.copyWith(phase: SyncEnginePhase.offline);
-      }
-    });
-    */
     if (supabase != null && userId != DriverProfile.guestId) {
+      _freshOutboxSub = db.syncOutboxDao
+          .watchFreshPendingCountForUser(userId)
+          .listen((freshCount) {
+        if (disposed) return;
+        if (freshCount > 0 && !_syncRunning) {
+          _autoSyncDebounce?.cancel();
+          _autoSyncDebounce = Timer(const Duration(milliseconds: 1200), () {
+            if (!disposed &&
+                !_syncRunning &&
+                state.phase != SyncEnginePhase.offline) {
+              unawaited(syncNow());
+            }
+          });
+        }
+      });
+
       _connSub = Connectivity().onConnectivityChanged.listen((results) {
+        if (disposed) return;
         final online = results.any((r) => r != ConnectivityResult.none);
         if (online && !_syncRunning) {
           unawaited(syncNow());
@@ -358,12 +406,16 @@ class SyncStatusNotifier extends Notifier<SyncStatusSnapshot> {
         }
       });
     } else {
+      _freshOutboxSub = null;
       _connSub = null;
     }
 
     ref.onDispose(() {
+      disposed = true;
       _outboxSub?.cancel();
+      _freshOutboxSub?.cancel();
       _connSub?.cancel();
+      _autoSyncDebounce?.cancel();
     });
 
     if (supabase == null) {

@@ -105,15 +105,17 @@ class KpiCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 8),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
+            // Gene - Dec, 25, 2026: wrap unit below value and scale down value so numbers never truncate at 2x text scale
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.end,
+              spacing: 4,
+              runSpacing: 2,
               children: [
-                Flexible(
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: AlignmentDirectional.centerStart,
                   child: Text(
                     value,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: VayaTypography.tabularStyle(
                       textTheme.titleLarge?.copyWith(
                         fontWeight: FontWeight.w800,
@@ -122,20 +124,14 @@ class KpiCard extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (unit != null && unit!.isNotEmpty) ...[
-                  const SizedBox(width: 4),
-                  Flexible(
-                    child: Text(
-                      unit!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: textTheme.labelSmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                        fontWeight: FontWeight.w600,
-                      ),
+                if (unit != null && unit!.isNotEmpty)
+                  Text(
+                    unit!,
+                    style: textTheme.labelSmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                ],
               ],
             ),
           ],

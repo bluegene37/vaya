@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:vaya/core/providers/settings_providers.dart';
 import 'package:vaya/core/theme/vaya_theme.dart';
+// Gene - Dec, 25, 2026: map garage stream errors to friendly messages
+import 'package:vaya/core/utils/error_mapper.dart';
 import 'package:vaya/core/utils/units_formatter.dart';
 import 'package:vaya/core/widgets/status_badge.dart';
 // Gene - Dec, 6, 2026: import NeuSurface for neumorphic garage cards
@@ -84,8 +86,25 @@ class GarageScreen extends ConsumerWidget {
           ),
           Expanded(
             child: vehiclesAsync.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (err, _) => Center(child: Text('Error loading garage: $err')),
+              loading: () => Center(
+                child: Semantics(
+                  label: 'Loading garage vehicles',
+                  child: const CircularProgressIndicator(),
+                ),
+              ),
+              error: (err, _) => Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Semantics(
+                    container: true,
+                    liveRegion: true,
+                    child: Text(
+                      ErrorMapper.friendlyMessage(err),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ),
+              ),
               data: (items) {
                 if (items.isEmpty) {
                   return Center(
@@ -210,11 +229,14 @@ class _VehicleCard extends StatelessWidget {
 
     // Gene - Dec, 6, 2026: render vehicle card on raised neumorphic surface
     // Gene - Dec, 23, 2026: add semantics label for screen readers
+    // Gene - Dec, 25, 2026: exclude duplicate child semantics and wrap mini stats at large text scales
+    final isLargeText = MediaQuery.textScalerOf(context).scale(1.0) >= 1.4;
     return NeuSurface(
       style: NeuStyle.raised,
       borderRadius: 20,
       semanticsLabel:
-          '${v.displayName}, ${v.fullModelName}, ${item.totalDrives} drives',
+          '${v.displayName}, ${v.fullModelName}, ${item.totalDrives} drives, ${UnitsFormatter.formatDistance(item.totalDistanceMeters, unit)}${item.topSpeedMps > 0 ? ', top speed ${UnitsFormatter.formatSpeed(item.topSpeedMps, unit)}' : ''}',
+      excludeSemantics: true,
       onTap: onTap,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -301,32 +323,87 @@ class _VehicleCard extends StatelessWidget {
                   color: scheme.outlineVariant.withValues(alpha: 0.5),
                 ),
                 const SizedBox(height: 12),
-                Row(
-                  children: [
-                    _MiniStat(
-                      label: 'Drives',
-                      value: item.totalDrives.toString(),
-                    ),
-                    _MiniStat(
-                      label: 'Distance',
-                      value: UnitsFormatter.formatDistance(
-                        item.totalDistanceMeters,
-                        unit,
+                if (isLargeText)
+                  Wrap(
+                    spacing: 16,
+                    runSpacing: 8,
+                    children: [
+                      _MiniStatCompact(
+                        label: 'Drives',
+                        value: item.totalDrives.toString(),
                       ),
-                    ),
-                    _MiniStat(
-                      label: 'Top Speed',
-                      value: item.topSpeedMps > 0
-                          ? UnitsFormatter.formatSpeed(item.topSpeedMps, unit)
-                          : '--',
-                    ),
-                  ],
-                ),
+                      _MiniStatCompact(
+                        label: 'Distance',
+                        value: UnitsFormatter.formatDistance(
+                          item.totalDistanceMeters,
+                          unit,
+                        ),
+                      ),
+                      _MiniStatCompact(
+                        label: 'Top Speed',
+                        value: item.topSpeedMps > 0
+                            ? UnitsFormatter.formatSpeed(item.topSpeedMps, unit)
+                            : '--',
+                      ),
+                    ],
+                  )
+                else
+                  Row(
+                    children: [
+                      _MiniStat(
+                        label: 'Drives',
+                        value: item.totalDrives.toString(),
+                      ),
+                      _MiniStat(
+                        label: 'Distance',
+                        value: UnitsFormatter.formatDistance(
+                          item.totalDistanceMeters,
+                          unit,
+                        ),
+                      ),
+                      _MiniStat(
+                        label: 'Top Speed',
+                        value: item.topSpeedMps > 0
+                            ? UnitsFormatter.formatSpeed(item.topSpeedMps, unit)
+                            : '--',
+                      ),
+                    ],
+                  ),
               ],
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+class _MiniStatCompact extends StatelessWidget {
+  const _MiniStatCompact({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          value,
+          style: VayaTypography.tabularStyle(
+            textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+          ),
+        ),
+      ],
     );
   }
 }

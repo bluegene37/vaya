@@ -233,4 +233,85 @@ void main() {
     tester.view.resetPhysicalSize();
     tester.view.resetDevicePixelRatio();
   });
+
+  // Gene - Dec, 25, 2026: verify authenticated admin console exact totals and WCAG guidelines across dark/light themes
+  testWidgets(
+      'AdminShellScreen displays exact RPC totals and meets WCAG guidelines', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+
+    final handle = tester.ensureSemantics();
+    try {
+      for (final mode in const [ThemeMode.dark, ThemeMode.light]) {
+        for (final size in const [Size(390, 844), Size(1440, 900)]) {
+          await tester.binding.setSurfaceSize(size);
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1.0;
+
+          await tester.pumpWidget(
+            ProviderScope(
+              key: ValueKey('${mode.name}_${size.width}'),
+              overrides: [
+                sharedPreferencesProvider.overrideWithValue(prefs),
+                adminAuthOverrideProvider.overrideWithValue(
+                  const AdminAuthSnapshot(
+                    isConfigured: true,
+                    userId: 'admin_1',
+                    isAdmin: true,
+                  ),
+                ),
+                adminDashboardProvider
+                    .overrideWith(_ExactTotalsAdminDashboard.new),
+              ],
+              child: MaterialApp(
+                theme: VayaTheme.light,
+                darkTheme: VayaTheme.dark,
+                themeMode: mode,
+                home: const AdminShellScreen(),
+              ),
+            ),
+          );
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 100));
+
+          expect(find.text('142'), findsOneWidget);
+          expect(find.text('218'), findsOneWidget);
+
+          await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+          await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+          await expectLater(tester, meetsGuideline(textContrastGuideline));
+        }
+      }
+    } finally {
+      handle.dispose();
+      await tester.binding.setSurfaceSize(null);
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    }
+  });
+}
+
+class _ExactTotalsAdminDashboard extends _SampleAdminDashboard {
+  @override
+  Future<AdminOverviewData> build() async {
+    final base = await super.build();
+    return AdminOverviewData(
+      drivers: base.drivers,
+      vehicles: base.vehicles,
+      drives: base.drives,
+      exactTotals: const AdminExactTotals(
+        totalDrivers: 142,
+        totalVehicles: 218,
+        totalCars: 160,
+        totalMotorcycles: 58,
+        totalDrives: 912,
+        publicDrives: 304,
+        totalDistanceMeters: 52500000,
+        peakSpeedMps: 76.5,
+      ),
+      hasMoreDrivers: true,
+    );
+  }
 }

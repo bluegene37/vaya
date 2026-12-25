@@ -7,6 +7,9 @@ import 'package:vaya/core/providers/settings_providers.dart';
 // Gene - Dec, 23, 2026: keep sticker preview on dark surface and map share errors
 import 'package:vaya/core/theme/vaya_theme.dart';
 import 'package:vaya/core/utils/error_mapper.dart';
+// Gene - Dec, 25, 2026: resolve synced remote cover photos for secondary devices
+import 'package:vaya/data/remote/supabase_client_provider.dart';
+import 'package:vaya/data/remote/supabase_media_helper.dart';
 import 'package:vaya/data/services/media_service.dart';
 import 'package:vaya/domain/models/vehicle.dart';
 import 'package:vaya/features/drives/providers/drives_providers.dart';
@@ -38,25 +41,47 @@ class _BragCardStudioScreenState extends ConsumerState<BragCardStudioScreen> {
   bool _showElevation = false;
   bool _sharing = false;
 
+  // Gene - Dec, 25, 2026: catch photo permission errors, clean up old temp bg, and pass iPad share anchor
   Future<void> _pickPhoto() async {
-    final path = await ref.read(mediaServiceProvider).pickAndPersistImage(
-          source: ImageSource.gallery,
-          folder: 'brag_bg',
+    try {
+      final path = await ref.read(mediaServiceProvider).pickAndPersistImage(
+            source: ImageSource.gallery,
+            folder: 'brag_bg',
+          );
+      if (path != null && mounted) {
+        final previous = _photoPath;
+        setState(() {
+          _photoPath = path;
+          _template = BragTemplate.carbonPoster;
+        });
+        if (previous != null && previous != path) {
+          await MediaService.deleteLocalFile(previous);
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(ErrorMapper.friendlyMessage(e))),
         );
-    if (path != null && mounted) {
-      setState(() {
-        _photoPath = path;
-        _template = BragTemplate.carbonPoster;
-      });
+      }
     }
   }
 
-  Future<void> _share(String title) async {
+  Rect _shareOrigin(BuildContext originContext) {
+    final box = originContext.findRenderObject() as RenderBox?;
+    if (box != null && box.hasSize) {
+      return box.localToGlobal(Offset.zero) & box.size;
+    }
+    return const Rect.fromLTWH(0, 0, 1, 1);
+  }
+
+  Future<void> _share(BuildContext originContext, String title) async {
     setState(() => _sharing = true);
     try {
       await BragCardRenderer.exportAndShare(
         repaintKey: _repaintKey,
         shareText: '$title — Recorded with Vaya',
+        sharePositionOrigin: _shareOrigin(originContext),
       );
     } catch (e) {
       if (mounted) {
@@ -74,14 +99,33 @@ class _BragCardStudioScreenState extends ConsumerState<BragCardStudioScreen> {
     final driveAsync = ref.watch(driveDetailProvider(widget.driveId));
     final unit = ref.watch(appSettingsProvider).unitSystem;
     final garage = ref.watch(garageVehiclesProvider).value ?? const [];
+    final supabase = ref.watch(supabaseClientProvider);
     final scheme = Theme.of(context).colorScheme;
 
     return driveAsync.when(
-      loading: () =>
-          const Scaffold(body: Center(child: CircularProgressIndicator())),
+      loading: () => Scaffold(
+        body: Center(
+          child: Semantics(
+            label: 'Loading brag card studio',
+            child: const CircularProgressIndicator(),
+          ),
+        ),
+      ),
       error: (e, _) => Scaffold(
         appBar: AppBar(),
-        body: Center(child: Text('Error: $e')),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Semantics(
+              container: true,
+              liveRegion: true,
+              child: Text(
+                ErrorMapper.friendlyMessage(e),
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ),
+        ),
       ),
       data: (drive) {
         if (drive == null) {
@@ -98,6 +142,21 @@ class _BragCardStudioScreenState extends ConsumerState<BragCardStudioScreen> {
         final effectivePhoto = _photoPath ??
             (drive.photoPaths.isNotEmpty ? drive.photoPaths.first : null) ??
             vehicle?.vehicle.photoPath;
+        final remoteImage = effectivePhoto != null
+            ? null
+            : (drive.photoUrls.isNotEmpty
+                ? SupabaseMediaHelper.resolveForClient(
+                    bucket: 'drive-photos',
+                    rawRef: drive.photoUrls.first,
+                    client: supabase,
+                  )
+                : (vehicle?.vehicle.photoUrl != null
+                    ? SupabaseMediaHelper.resolveForClient(
+                        bucket: 'vehicle-photos',
+                        rawRef: vehicle!.vehicle.photoUrl!,
+                        client: supabase,
+                      )
+                    : null));
 
         return Scaffold(
           appBar: AppBar(title: const Text('Brag Card Studio')),
@@ -126,6 +185,7 @@ class _BragCardStudioScreenState extends ConsumerState<BragCardStudioScreen> {
                         template: _template,
                         aspectRatio: _aspect,
                         backgroundPhotoPath: effectivePhoto,
+                        backgroundRemoteImage: remoteImage,
                         showTopSpeed: _showTopSpeed,
                         showAvgSpeed: _showAvgSpeed,
                         showVehicle: _showVehicle,
@@ -212,16 +272,18 @@ class _BragCardStudioScreenState extends ConsumerState<BragCardStudioScreen> {
                 onChanged: (v) => setState(() => _showElevation = v),
               ),
               const SizedBox(height: 16),
-              FilledButton.icon(
-                onPressed: _sharing ? null : () => _share(drive.title),
-                icon: _sharing
-                    ? const SizedBox(
-                        height: 18,
-                        width: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.ios_share_rounded),
-                label: const Text('Share Brag Card PNG'),
+              Builder(
+                builder: (btnCtx) => FilledButton.icon(
+                  onPressed: _sharing ? null : () => _share(btnCtx, drive.title),
+                  icon: _sharing
+                      ? const SizedBox(
+                          height: 18,
+                          width: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.ios_share_rounded),
+                  label: const Text('Share Brag Card PNG'),
+                ),
               ),
               const SizedBox(height: 24),
             ],

@@ -65,6 +65,22 @@
 	<string>Vaya uses your photo library to attach vehicle and drive photos to your garage and brag cards.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Vaya uses the camera to snap photos of your vehicles and drives.</string>
+	<!-- Gene - Dec, 25, 2026: declare non-exempt encryption status and auth deep link scheme -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>com.vaya.vaya</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.vaya.vaya</string>
+			</array>
+		</dict>
+	</array>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>

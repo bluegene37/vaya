@@ -20,11 +20,14 @@ import 'package:vaya/domain/models/vehicle.dart';
 import 'package:vaya/features/drives/views/drive_detail_screen.dart';
 import 'package:vaya/features/drives/views/drives_screen.dart';
 import 'package:vaya/features/garage/views/garage_screen.dart';
+// Gene - Dec, 25, 2026: expand WCAG and 2x scale coverage to all screens and sheets
+import 'package:vaya/features/garage/views/vehicle_detail_screen.dart';
 import 'package:vaya/features/garage/views/vehicle_form_screen.dart';
 import 'package:vaya/features/profile/views/profile_screen.dart';
 import 'package:vaya/features/profile/views/settings_screen.dart';
 import 'package:vaya/features/profile/widgets/auth_sheet.dart';
 import 'package:vaya/features/recorder/views/live_recorder_screen.dart';
+import 'package:vaya/features/recorder/widgets/save_drive_sheet.dart';
 import 'package:vaya/features/share_card/views/brag_card_studio_screen.dart';
 import 'package:vaya/features/admin/providers/admin_providers.dart';
 import 'package:vaya/features/admin/views/admin_shell_screen.dart';
@@ -205,16 +208,19 @@ void main() {
       ('Drives', const DrivesScreen()),
       ('Recorder', const LiveRecorderScreen()),
       ('Garage', const GarageScreen()),
+      ('VehicleDetail', const VehicleDetailScreen(vehicleId: 'v_qa')),
       ('VehicleForm', const VehicleFormScreen()),
       ('Profile', const ProfileScreen()),
       ('Settings', const SettingsScreen()),
       ('DriveDetail', DriveDetailScreen(driveId: driveId)),
       ('BragStudio', BragCardStudioScreen(driveId: driveId)),
+      ('SaveDriveSheet', const Scaffold(body: SaveDriveSheet())),
+      ('AuthSheet', const Scaffold(body: AuthSheet())),
       ('Admin', const AdminShellScreen()),
     ];
 
     final configs = [
-      (const Size(320, 568), 1.5, ThemeMode.dark),
+      (const Size(320, 568), 2.0, ThemeMode.dark),
       (const Size(375, 812), 1.5, ThemeMode.light),
       (const Size(768, 1024), 1.0, ThemeMode.dark),
       (const Size(1440, 900), 1.0, ThemeMode.light),
@@ -263,11 +269,16 @@ void main() {
     try {
       final screens = <(String, Widget)>[
         ('Drives', const DrivesScreen()),
+        ('Recorder', const LiveRecorderScreen()),
         ('Garage', const GarageScreen()),
+        ('VehicleDetail', const VehicleDetailScreen(vehicleId: 'v_qa')),
         ('VehicleForm', const VehicleFormScreen()),
         ('Profile', const ProfileScreen()),
         ('Settings', const SettingsScreen()),
         ('DriveDetail', DriveDetailScreen(driveId: driveId)),
+        ('BragStudio', BragCardStudioScreen(driveId: driveId)),
+        ('SaveDriveSheet', const Scaffold(body: SaveDriveSheet())),
+        ('AuthSheet', const Scaffold(body: AuthSheet())),
         ('Admin', const AdminShellScreen()),
       ];
 

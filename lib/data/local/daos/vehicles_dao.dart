@@ -112,6 +112,8 @@ class VehiclesDao extends DatabaseAccessor<AppDatabase>
     return rows.map(DbMappers.vehicleToDomain).toList();
   }
 
+  // Gene - Dec, 25, 2026: enqueue demoted primary vehicles before the new primary so Postgres unique index never collides
+  /*
   Future<void> upsertVehicle(Vehicle vehicle, {bool queueSync = true}) async {
     await transaction(() async {
       if (vehicle.isPrimary && vehicle.deletedAt == null) {
@@ -144,8 +146,54 @@ class VehiclesDao extends DatabaseAccessor<AppDatabase>
       }
     });
   }
+  */
+  Future<void> upsertVehicle(Vehicle vehicle, {bool queueSync = true}) async {
+    await transaction(() async {
+      if (vehicle.isPrimary && vehicle.deletedAt == null) {
+        final demoted = await (select(vehicles)..where(
+              (t) =>
+                  t.userId.equals(vehicle.userId) &
+                  t.id.isNotValue(vehicle.id) &
+                  t.isPrimary.equals(true),
+            ))
+            .get();
+        final now = DateTime.now().toUtc();
+        for (final oldPrimary in demoted) {
+          await (update(vehicles)..where((t) => t.id.equals(oldPrimary.id)))
+              .write(
+                VehiclesCompanion(
+                  isPrimary: const Value(false),
+                  updatedAt: Value(now),
+                  syncState: Value(
+                    queueSync ? SyncState.pending.key : vehicle.syncState.key,
+                  ),
+                ),
+              );
+          if (queueSync) {
+            await db.syncOutboxDao.enqueue(
+              entityType: 'vehicle',
+              entityId: oldPrimary.id,
+              operation: 'upsert',
+            );
+          }
+        }
+      }
+
+      await into(vehicles)
+          .insertOnConflictUpdate(DbMappers.vehicleToCompanion(vehicle));
+
+      if (queueSync) {
+        await db.syncOutboxDao.enqueue(
+          entityType: 'vehicle',
+          entityId: vehicle.id,
+          operation: vehicle.deletedAt == null ? 'upsert' : 'delete',
+        );
+      }
+    });
+  }
 
   // Gene - Dec, 6, 2026: allow skipping outbox queue for local guest users
+  // Gene - Dec, 25, 2026: demote old primary rows before promoting the new primary
   // Future<void> setPrimaryVehicle(String userId, String vehicleId) async {
   Future<void> setPrimaryVehicle(
     String userId,
@@ -162,6 +210,13 @@ class VehiclesDao extends DatabaseAccessor<AppDatabase>
                     (t.isPrimary.equals(true) | t.id.equals(vehicleId)),
               ))
               .get();
+
+      // Demote existing primary rows first so outbox order matches the unique index.
+      affected.sort((a, b) {
+        final aIsTarget = a.id == vehicleId ? 1 : 0;
+        final bIsTarget = b.id == vehicleId ? 1 : 0;
+        return aIsTarget.compareTo(bIsTarget);
+      });
 
       for (final row in affected) {
         final nextPrimary = row.id == vehicleId;

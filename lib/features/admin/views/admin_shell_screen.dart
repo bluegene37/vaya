@@ -14,6 +14,8 @@ import 'package:vaya/core/widgets/vaya_logo_mark.dart';
 import 'package:vaya/data/remote/supabase_client_provider.dart';
 import 'package:vaya/domain/models/enums.dart';
 import 'package:vaya/features/admin/providers/admin_providers.dart';
+// Gene - Dec, 25, 2026: reuse password recovery dialog for web admin reset links
+import 'package:vaya/features/profile/widgets/auth_sheet.dart';
 
 class AdminShellScreen extends ConsumerStatefulWidget {
   const AdminShellScreen({super.key});
@@ -30,6 +32,31 @@ class _AdminShellScreenState extends ConsumerState<AdminShellScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Gene - Dec, 25, 2026: prompt for a new password on web password-recovery links
+    ref.listen<bool>(adminPasswordRecoveryPendingProvider, (prev, pending) {
+      if (pending && prev != true) {
+        WidgetsBinding.instance.addPostFrameCallback((_) async {
+          if (!context.mounted) return;
+          final updated = await showDialog<bool>(
+            context: context,
+            barrierDismissible: false,
+            builder: (_) => PasswordRecoveryDialog(
+              onUpdatePassword: (pw) =>
+                  ref.read(adminSessionProvider.notifier).updatePassword(pw),
+            ),
+          );
+          ref
+              .read(adminPasswordRecoveryPendingProvider.notifier)
+              .setPending(false);
+          if (updated == true && context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Admin password updated.')),
+            );
+          }
+        });
+      }
+    });
+
     // Gene - Dec, 23, 2026: honor test auth override and block non-admin accounts
     final authOverride = ref.watch(adminAuthOverrideProvider);
     final isConfigured =
@@ -46,6 +73,7 @@ class _AdminShellScreenState extends ConsumerState<AdminShellScreen> {
     }
 
     final dashboardAsync = ref.watch(adminDashboardProvider);
+    // Gene - Dec, 25, 2026: check AccessDenied before isLoading (Riverpod 3 keeps isLoading true while retrying errors)
     if (dashboardAsync.hasError &&
         dashboardAsync.error is AdminAccessDeniedException) {
       return _AdminAccessDeniedView(
@@ -53,6 +81,11 @@ class _AdminShellScreenState extends ConsumerState<AdminShellScreen> {
         onRetry: () => ref.read(adminDashboardProvider.notifier).refresh(),
         onSignOut: () => ref.read(adminSessionProvider.notifier).signOut(),
       );
+    }
+    if (dashboardAsync.isLoading &&
+        !dashboardAsync.hasValue &&
+        !dashboardAsync.hasError) {
+      return const _AdminVerifyingView();
     }
 
     final unit = ref.watch(appSettingsProvider).unitSystem;
@@ -94,16 +127,29 @@ class _AdminShellScreenState extends ConsumerState<AdminShellScreen> {
             0 => _AdminOverviewPane(data: data, unit: unit),
             1 => _AdminDriversPane(
                 drivers: data.drivers,
+                totalCount: data.totalDrivers,
+                hasMore: data.hasMoreDrivers,
+                onLoadMore: () =>
+                    ref.read(adminDashboardProvider.notifier).loadMoreDrivers(),
                 search: _driverSearch,
                 onSearchChanged: (v) => setState(() => _driverSearch = v),
               ),
             2 => _AdminVehiclesPane(
                 vehicles: data.vehicles,
+                totalCount: data.totalVehicles,
+                hasMore: data.hasMoreVehicles,
+                onLoadMore: () => ref
+                    .read(adminDashboardProvider.notifier)
+                    .loadMoreVehicles(),
                 filter: _vehicleFilter,
                 onFilterChanged: (v) => setState(() => _vehicleFilter = v),
               ),
             _ => _AdminDrivesPane(
                 drives: data.drives,
+                totalCount: data.totalDrives,
+                hasMore: data.hasMoreDrives,
+                onLoadMore: () =>
+                    ref.read(adminDashboardProvider.notifier).loadMoreDrives(),
                 unit: unit,
                 filter: _driveVisibilityFilter,
                 onFilterChanged: (v) =>
@@ -157,11 +203,13 @@ class _AdminShellScreenState extends ConsumerState<AdminShellScreen> {
                             ? UnitSystem.imperial
                             : UnitSystem.metric,
                       ),
-                  icon: Text(
-                    unit == UnitSystem.metric ? 'KM/H' : 'MPH',
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
+                  icon: ExcludeSemantics(
+                    child: Text(
+                      unit == UnitSystem.metric ? 'KM/H' : 'MPH',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                 ),
@@ -252,6 +300,41 @@ class _AdminShellScreenState extends ConsumerState<AdminShellScreen> {
           ),
         );
       },
+    );
+  }
+}
+
+// Gene - Dec, 25, 2026: neutral loading view while verifying admin role before mounting admin chrome
+class _AdminVerifyingView extends StatelessWidget {
+  const _AdminVerifyingView();
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Semantics(
+            container: true,
+            liveRegion: true,
+            label: 'Verifying admin access',
+            child: const Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                VayaLogoMark(
+                  size: 48,
+                  borderRadius: 12,
+                  excludeFromSemantics: true,
+                ),
+                SizedBox(height: 16),
+                CircularProgressIndicator(),
+                SizedBox(height: 12),
+                Text('Verifying admin access...'),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -487,7 +570,13 @@ class _AdminSignInViewState extends ConsumerState<_AdminSignInView> {
   }
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (!_formKey.currentState!.validate()) {
+      setState(() {
+        _error = 'Enter a valid email and password to sign in.';
+        _infoMessage = null;
+      });
+      return;
+    }
     setState(() {
       _loading = true;
       _error = null;
@@ -710,35 +799,44 @@ class _AdminOverviewPane extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
-        Text(
-          'Fleet & Telemetry Overview',
-          style: Theme.of(context).textTheme.headlineSmall,
+        Semantics(
+          header: true,
+          child: Text(
+            'Fleet & Telemetry Overview',
+            style: Theme.of(context).textTheme.headlineSmall,
+          ),
         ),
         const SizedBox(height: 14),
+        // Gene - Dec, 25, 2026: replace fixed 210px KPI boxes with responsive min/max constraints and full screen-reader labels
         Wrap(
           spacing: 12,
           runSpacing: 12,
           children: [
-            SizedBox(
-              width: 210,
+            ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 210, maxWidth: 300),
               child: KpiCard(
                 label: 'Drivers',
                 value: data.totalDrivers.toString(),
                 icon: Icons.group_rounded,
               ),
             ),
-            SizedBox(
-              width: 210,
-              child: KpiCard(
-                label: 'Garage Vehicles',
-                value: '${data.totalVehicles}',
-                unit: '(${data.totalCars}C / ${data.totalMotorcycles}M)',
-                icon: Icons.garage_rounded,
-                accentColor: scheme.secondary,
+            ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 210, maxWidth: 300),
+              child: Semantics(
+                label:
+                    'Garage Vehicles, ${data.totalVehicles} total, ${data.totalCars} cars and ${data.totalMotorcycles} motorcycles',
+                excludeSemantics: true,
+                child: KpiCard(
+                  label: 'Garage Vehicles',
+                  value: '${data.totalVehicles}',
+                  unit: '(${data.totalCars}C / ${data.totalMotorcycles}M)',
+                  icon: Icons.garage_rounded,
+                  accentColor: scheme.secondary,
+                ),
               ),
             ),
-            SizedBox(
-              width: 210,
+            ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 210, maxWidth: 300),
               child: KpiCard(
                 label: 'Logged Drives',
                 value: data.totalDrives.toString(),
@@ -749,8 +847,8 @@ class _AdminOverviewPane extends StatelessWidget {
                 accentColor: semantic.success,
               ),
             ),
-            SizedBox(
-              width: 210,
+            ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 210, maxWidth: 300),
               child: KpiCard(
                 label: 'Total Distance',
                 value: UnitsFormatter.formatDistance(
@@ -763,8 +861,8 @@ class _AdminOverviewPane extends StatelessWidget {
                 accentColor: scheme.secondary,
               ),
             ),
-            SizedBox(
-              width: 210,
+            ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 210, maxWidth: 300),
               child: KpiCard(
                 label: 'Top Recorded Speed',
                 value: data.peakSpeedMps > 0
@@ -832,14 +930,21 @@ class _AdminOverviewPane extends StatelessWidget {
 }
 
 // Gene - Dec, 23, 2026: keep search controller in sync when clearing driver filter
+// Gene - Dec, 25, 2026: show total vs loaded counts and Load More pagination button
 class _AdminDriversPane extends StatefulWidget {
   const _AdminDriversPane({
     required this.drivers,
+    required this.totalCount,
+    required this.hasMore,
+    required this.onLoadMore,
     required this.search,
     required this.onSearchChanged,
   });
 
   final List<AdminDriverItem> drivers;
+  final int totalCount;
+  final bool hasMore;
+  final Future<void> Function() onLoadMore;
   final String search;
   final ValueChanged<String> onSearchChanged;
 
@@ -849,6 +954,7 @@ class _AdminDriversPane extends StatefulWidget {
 
 class _AdminDriversPaneState extends State<_AdminDriversPane> {
   late final TextEditingController _searchCtrl;
+  bool _loadingMore = false;
 
   @override
   void initState() {
@@ -885,6 +991,9 @@ class _AdminDriversPaneState extends State<_AdminDriversPane> {
                   d.username.toLowerCase().contains(q),
             )
             .toList();
+    final countLabel = widget.totalCount > widget.drivers.length && q.isEmpty
+        ? '${filtered.length} of ${widget.totalCount}'
+        : '${filtered.length}';
 
     return ListView(
       padding: const EdgeInsets.all(20),
@@ -895,9 +1004,12 @@ class _AdminDriversPaneState extends State<_AdminDriversPane> {
           spacing: 12,
           runSpacing: 10,
           children: [
-            Text(
-              'Drivers (${filtered.length})',
-              style: Theme.of(context).textTheme.headlineSmall,
+            Semantics(
+              header: true,
+              child: Text(
+                'Drivers ($countLabel)',
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
             ),
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 280),
@@ -954,27 +1066,69 @@ class _AdminDriversPaneState extends State<_AdminDriversPane> {
             ],
           ),
         ),
+        if (widget.hasMore) ...[
+          const SizedBox(height: 14),
+          Center(
+            child: OutlinedButton.icon(
+              onPressed: _loadingMore
+                  ? null
+                  : () async {
+                      setState(() => _loadingMore = true);
+                      try {
+                        await widget.onLoadMore();
+                      } finally {
+                        if (mounted) setState(() => _loadingMore = false);
+                      }
+                    },
+              icon: _loadingMore
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.expand_more_rounded),
+              label: const Text('Load More Drivers'),
+            ),
+          ),
+        ],
       ],
     );
   }
 }
 
-class _AdminVehiclesPane extends StatelessWidget {
+class _AdminVehiclesPane extends StatefulWidget {
   const _AdminVehiclesPane({
     required this.vehicles,
+    required this.totalCount,
+    required this.hasMore,
+    required this.onLoadMore,
     required this.filter,
     required this.onFilterChanged,
   });
 
   final List<AdminVehicleItem> vehicles;
+  final int totalCount;
+  final bool hasMore;
+  final Future<void> Function() onLoadMore;
   final VehicleType? filter;
   final ValueChanged<VehicleType?> onFilterChanged;
 
   @override
+  State<_AdminVehiclesPane> createState() => _AdminVehiclesPaneState();
+}
+
+class _AdminVehiclesPaneState extends State<_AdminVehiclesPane> {
+  bool _loadingMore = false;
+
+  @override
   Widget build(BuildContext context) {
-    final filtered = filter == null
-        ? vehicles
-        : vehicles.where((v) => v.type == filter).toList();
+    final filtered = widget.filter == null
+        ? widget.vehicles
+        : widget.vehicles.where((v) => v.type == widget.filter).toList();
+    final countLabel =
+        widget.totalCount > widget.vehicles.length && widget.filter == null
+            ? '${filtered.length} of ${widget.totalCount}'
+            : '${filtered.length}';
 
     return ListView(
       padding: const EdgeInsets.all(20),
@@ -984,24 +1138,27 @@ class _AdminVehiclesPane extends StatelessWidget {
           spacing: 10,
           runSpacing: 10,
           children: [
-            Text(
-              'Garage Fleet (${filtered.length})',
-              style: Theme.of(context).textTheme.headlineSmall,
+            Semantics(
+              header: true,
+              child: Text(
+                'Garage Fleet ($countLabel)',
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
             ),
             ChoiceChip(
               label: const Text('All'),
-              selected: filter == null,
-              onSelected: (_) => onFilterChanged(null),
+              selected: widget.filter == null,
+              onSelected: (_) => widget.onFilterChanged(null),
             ),
             ChoiceChip(
               label: const Text('Cars'),
-              selected: filter == VehicleType.car,
-              onSelected: (_) => onFilterChanged(VehicleType.car),
+              selected: widget.filter == VehicleType.car,
+              onSelected: (_) => widget.onFilterChanged(VehicleType.car),
             ),
             ChoiceChip(
               label: const Text('Motorcycles'),
-              selected: filter == VehicleType.motorcycle,
-              onSelected: (_) => onFilterChanged(VehicleType.motorcycle),
+              selected: widget.filter == VehicleType.motorcycle,
+              onSelected: (_) => widget.onFilterChanged(VehicleType.motorcycle),
             ),
           ],
         ),
@@ -1031,29 +1188,71 @@ class _AdminVehiclesPane extends StatelessWidget {
             ],
           ),
         ),
+        if (widget.hasMore) ...[
+          const SizedBox(height: 14),
+          Center(
+            child: OutlinedButton.icon(
+              onPressed: _loadingMore
+                  ? null
+                  : () async {
+                      setState(() => _loadingMore = true);
+                      try {
+                        await widget.onLoadMore();
+                      } finally {
+                        if (mounted) setState(() => _loadingMore = false);
+                      }
+                    },
+              icon: _loadingMore
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.expand_more_rounded),
+              label: const Text('Load More Vehicles'),
+            ),
+          ),
+        ],
       ],
     );
   }
 }
 
-class _AdminDrivesPane extends StatelessWidget {
+class _AdminDrivesPane extends StatefulWidget {
   const _AdminDrivesPane({
     required this.drives,
+    required this.totalCount,
+    required this.hasMore,
+    required this.onLoadMore,
     required this.unit,
     required this.filter,
     required this.onFilterChanged,
   });
 
   final List<AdminDriveItem> drives;
+  final int totalCount;
+  final bool hasMore;
+  final Future<void> Function() onLoadMore;
   final UnitSystem unit;
   final DriveVisibility? filter;
   final ValueChanged<DriveVisibility?> onFilterChanged;
 
   @override
+  State<_AdminDrivesPane> createState() => _AdminDrivesPaneState();
+}
+
+class _AdminDrivesPaneState extends State<_AdminDrivesPane> {
+  bool _loadingMore = false;
+
+  @override
   Widget build(BuildContext context) {
-    final filtered = filter == null
-        ? drives
-        : drives.where((d) => d.visibility == filter).toList();
+    final filtered = widget.filter == null
+        ? widget.drives
+        : widget.drives.where((d) => d.visibility == widget.filter).toList();
+    final countLabel =
+        widget.totalCount > widget.drives.length && widget.filter == null
+            ? '${filtered.length} of ${widget.totalCount}'
+            : '${filtered.length}';
 
     return ListView(
       padding: const EdgeInsets.all(20),
@@ -1063,20 +1262,23 @@ class _AdminDrivesPane extends StatelessWidget {
           spacing: 10,
           runSpacing: 10,
           children: [
-            Text(
-              'Recorded Drives (${filtered.length})',
-              style: Theme.of(context).textTheme.headlineSmall,
+            Semantics(
+              header: true,
+              child: Text(
+                'Recorded Drives ($countLabel)',
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
             ),
             ChoiceChip(
               label: const Text('All'),
-              selected: filter == null,
-              onSelected: (_) => onFilterChanged(null),
+              selected: widget.filter == null,
+              onSelected: (_) => widget.onFilterChanged(null),
             ),
             for (final vis in DriveVisibility.values)
               ChoiceChip(
                 label: Text(vis.label),
-                selected: filter == vis,
-                onSelected: (_) => onFilterChanged(vis),
+                selected: widget.filter == vis,
+                onSelected: (_) => widget.onFilterChanged(vis),
               ),
           ],
         ),
@@ -1103,13 +1305,22 @@ class _AdminDrivesPane extends StatelessWidget {
                     DataCell(Text(d.mode.label)),
                     DataCell(Text(d.visibility.label)),
                     DataCell(
-                      Text(UnitsFormatter.formatDistance(d.distanceMeters, unit)),
+                      Text(
+                        UnitsFormatter.formatDistance(
+                          d.distanceMeters,
+                          widget.unit,
+                        ),
+                      ),
                     ),
                     DataCell(
-                      Text(UnitsFormatter.formatSpeed(d.maxSpeedMps, unit)),
+                      Text(
+                        UnitsFormatter.formatSpeed(d.maxSpeedMps, widget.unit),
+                      ),
                     ),
                     DataCell(
-                      Text(UnitsFormatter.formatSpeed(d.avgSpeedMps, unit)),
+                      Text(
+                        UnitsFormatter.formatSpeed(d.avgSpeedMps, widget.unit),
+                      ),
                     ),
                     DataCell(Text(UnitsFormatter.formatDuration(d.durationSec))),
                     DataCell(
@@ -1123,6 +1334,31 @@ class _AdminDrivesPane extends StatelessWidget {
             ],
           ),
         ),
+        if (widget.hasMore) ...[
+          const SizedBox(height: 14),
+          Center(
+            child: OutlinedButton.icon(
+              onPressed: _loadingMore
+                  ? null
+                  : () async {
+                      setState(() => _loadingMore = true);
+                      try {
+                        await widget.onLoadMore();
+                      } finally {
+                        if (mounted) setState(() => _loadingMore = false);
+                      }
+                    },
+              icon: _loadingMore
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.expand_more_rounded),
+              label: const Text('Load More Drives'),
+            ),
+          ),
+        ],
       ],
     );
   }

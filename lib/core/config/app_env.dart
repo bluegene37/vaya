@@ -12,6 +12,19 @@ abstract final class AppEnv {
       String.fromEnvironment('TILE_URL_TEMPLATE');
   static const String customTileAttribution =
       String.fromEnvironment('TILE_ATTRIBUTION');
+  // Gene - Dec, 25, 2026: configurable auth callback, crash report endpoint, and legal URLs
+  static const String authRedirectUrl =
+      String.fromEnvironment('AUTH_REDIRECT_URL');
+  static const String crashReportUrl =
+      String.fromEnvironment('CRASH_REPORT_URL');
+  static const String privacyPolicyUrl = String.fromEnvironment(
+    'PRIVACY_POLICY_URL',
+    defaultValue: 'https://vaya.app/privacy',
+  );
+  static const String termsUrl = String.fromEnvironment(
+    'TERMS_URL',
+    defaultValue: 'https://vaya.app/terms',
+  );
 
   static bool _supabaseInitialized = false;
 
@@ -32,6 +45,22 @@ abstract final class AppEnv {
       isSupabaseConfigured && _supabaseInitialized;
 
   static bool get hasCustomTileServer => customTileUrlTemplate.isNotEmpty;
+
+  static bool get hasCrashReportEndpoint =>
+      isValidSupabaseUrl(crashReportUrl, allowLocalHttp: false);
+
+  static String? get effectiveAuthRedirectUrl {
+    final configured = authRedirectUrl.trim();
+    if (configured.isNotEmpty) return configured;
+    if (kIsWeb) {
+      final origin = Uri.base.origin;
+      if (origin.startsWith('https://') || origin.startsWith('http://')) {
+        return origin;
+      }
+      return null;
+    }
+    return 'com.vaya.vaya://auth-callback';
+  }
 
   static bool isValidSupabaseUrl(
     String url, {

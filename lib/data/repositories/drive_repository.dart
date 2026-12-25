@@ -191,6 +191,7 @@ class DriveRepository {
     await _db.drivesDao.upsertDrive(updated, queueSync: !_isGuest);
   }
   */
+  // Gene - Dec, 25, 2026: allow updating photoUrls so removed drive photos stay deleted on sync
   Future<void> updateMetadata(
     DriveRecord current, {
     required String title,
@@ -200,6 +201,7 @@ class DriveRepository {
     String? vehicleId,
     bool updateVehicleId = false,
     List<String>? photoPaths,
+    List<String>? photoUrls,
   }) async {
     final nextNotes = notes?.trim().isEmpty == true ? null : notes?.trim();
     final updated = DriveRecord(
@@ -227,7 +229,7 @@ class DriveRepository {
       encodedPolyline: current.encodedPolyline,
       telemetrySamples: current.telemetrySamples,
       photoPaths: photoPaths ?? current.photoPaths,
-      photoUrls: current.photoUrls,
+      photoUrls: photoUrls ?? current.photoUrls,
       syncState: _isGuest ? SyncState.localOnly : SyncState.pending,
       createdAt: current.createdAt,
       updatedAt: DateTime.now().toUtc(),

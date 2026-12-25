@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:vaya/core/providers/settings_providers.dart';
 import 'package:vaya/core/theme/vaya_theme.dart';
+// Gene - Dec, 25, 2026: sanitize vehicle detail stream errors
+import 'package:vaya/core/utils/error_mapper.dart';
 import 'package:vaya/core/utils/units_formatter.dart';
 import 'package:vaya/core/widgets/kpi_card.dart';
 // Gene - Dec, 20, 2026: add quick-record button and delete option on vehicle detail
@@ -65,12 +67,29 @@ class VehicleDetailScreen extends ConsumerWidget {
     final scheme = Theme.of(context).colorScheme;
 
     return detailAsync.when(
-      loading: () => const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
+      loading: () => Scaffold(
+        body: Center(
+          child: Semantics(
+            label: 'Loading vehicle details',
+            child: const CircularProgressIndicator(),
+          ),
+        ),
       ),
       error: (err, _) => Scaffold(
         appBar: AppBar(),
-        body: Center(child: Text('Error: $err')),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Semantics(
+              container: true,
+              liveRegion: true,
+              child: Text(
+                ErrorMapper.friendlyMessage(err),
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ),
+        ),
       ),
       data: (item) {
         if (item == null) {
@@ -163,31 +182,51 @@ class VehicleDetailScreen extends ConsumerWidget {
                 label: 'Record Drive with ${v.displayName}',
               ),
               const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(
-                    child: KpiCard(
-                      label: 'Drives',
-                      value: item.totalDrives.toString(),
-                      icon: Icons.route_rounded,
-                    ),
+              // Gene - Dec, 25, 2026: stack vehicle KPIs at large text scales
+              if (MediaQuery.textScalerOf(context).scale(1.0) >= 1.5) ...[
+                KpiCard(
+                  label: 'Drives',
+                  value: item.totalDrives.toString(),
+                  icon: Icons.route_rounded,
+                ),
+                const SizedBox(height: 10),
+                KpiCard(
+                  label: 'Distance',
+                  value: UnitsFormatter.formatDistance(
+                    item.totalDistanceMeters,
+                    unit,
+                    includeUnit: false,
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: KpiCard(
-                      label: 'Distance',
-                      value: UnitsFormatter.formatDistance(
-                        item.totalDistanceMeters,
-                        unit,
-                        includeUnit: false,
+                  unit: UnitsFormatter.distanceUnit(unit),
+                  icon: Icons.straighten_rounded,
+                  accentColor: scheme.secondary,
+                ),
+              ] else
+                Row(
+                  children: [
+                    Expanded(
+                      child: KpiCard(
+                        label: 'Drives',
+                        value: item.totalDrives.toString(),
+                        icon: Icons.route_rounded,
                       ),
-                      unit: UnitsFormatter.distanceUnit(unit),
-                      icon: Icons.straighten_rounded,
-                      accentColor: scheme.secondary,
                     ),
-                  ),
-                ],
-              ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: KpiCard(
+                        label: 'Distance',
+                        value: UnitsFormatter.formatDistance(
+                          item.totalDistanceMeters,
+                          unit,
+                          includeUnit: false,
+                        ),
+                        unit: UnitsFormatter.distanceUnit(unit),
+                        icon: Icons.straighten_rounded,
+                        accentColor: scheme.secondary,
+                      ),
+                    ),
+                  ],
+                ),
               const SizedBox(height: 10),
               KpiCard(
                 label: 'Top Recorded Speed in ${v.displayName}',
@@ -228,9 +267,17 @@ class VehicleDetailScreen extends ConsumerWidget {
               ),
               const SizedBox(height: 10),
               drivesAsync.when(
-                loading: () =>
-                    const Center(child: CircularProgressIndicator()),
-                error: (e, _) => Text('Failed to load drives: $e'),
+                loading: () => Center(
+                  child: Semantics(
+                    label: 'Loading vehicle drive history',
+                    child: const CircularProgressIndicator(),
+                  ),
+                ),
+                error: (e, _) => Semantics(
+                  container: true,
+                  liveRegion: true,
+                  child: Text(ErrorMapper.friendlyMessage(e)),
+                ),
                 data: (drives) {
                   if (drives.isEmpty) {
                     return Card(
@@ -251,14 +298,17 @@ class VehicleDetailScreen extends ConsumerWidget {
                           child: Card(
                             child: ListTile(
                               onTap: () => context.push('/drives/${d.id}'),
-                              leading: SizedBox(
-                                width: 56,
-                                height: 48,
-                                child: CustomPaint(
-                                  painter: RouteThumbnailPainter(
-                                    samples: d.telemetrySamples,
-                                    strokeWidth: 2.2,
-                                    showGrid: false,
+                              leading: ExcludeSemantics(
+                                child: SizedBox(
+                                  width: 56,
+                                  height: 48,
+                                  child: CustomPaint(
+                                    painter: RouteThumbnailPainter(
+                                      samples: d.telemetrySamples,
+                                      strokeWidth: 2.2,
+                                      showGrid: false,
+                                      brightness: Theme.of(context).brightness,
+                                    ),
                                   ),
                                 ),
                               ),

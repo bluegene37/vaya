@@ -28,6 +28,9 @@ class _SaveDriveSheetState extends ConsumerState<SaveDriveSheet> {
   String? _vehicleId;
   final List<String> _photoPaths = [];
   bool _saving = false;
+  // Gene - Dec, 25, 2026: show inline sheet errors instead of a SnackBar hidden behind the modal scrim
+  String? _error;
+  static const int _maxPhotos = 20;
 
   @override
   void initState() {
@@ -57,13 +60,27 @@ class _SaveDriveSheetState extends ConsumerState<SaveDriveSheet> {
   }
 
   // Gene - Dec, 20, 2026: allow choosing camera or gallery for drive photos
+  // Gene - Dec, 25, 2026: cap drive photos at 20 and catch camera/gallery permission errors
   Future<void> _addPhoto({ImageSource source = ImageSource.gallery}) async {
-    final path = await ref.read(mediaServiceProvider).pickAndPersistImage(
-          source: source,
-          folder: 'drives',
-        );
-    if (path != null && mounted) {
-      setState(() => _photoPaths.add(path));
+    if (_photoPaths.length >= _maxPhotos) {
+      setState(() => _error = 'You can attach up to $_maxPhotos photos per drive.');
+      return;
+    }
+    try {
+      final path = await ref.read(mediaServiceProvider).pickAndPersistImage(
+            source: source,
+            folder: 'drives',
+          );
+      if (path != null && mounted) {
+        setState(() {
+          _error = null;
+          _photoPaths.add(path);
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = ErrorMapper.friendlyMessage(e));
+      }
     }
   }
 
@@ -94,14 +111,22 @@ class _SaveDriveSheetState extends ConsumerState<SaveDriveSheet> {
 
   Future<void> _save() async {
     if (_saving) return;
-    setState(() => _saving = true);
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
     try {
-      final title = _titleCtrl.text.trim().isEmpty
+      final rawTitle = _titleCtrl.text.trim().isEmpty
           ? _suggestTitle(ref.read(recorderProvider).driveMode)
           : _titleCtrl.text.trim();
+      final title =
+          rawTitle.length > 120 ? rawTitle.substring(0, 120) : rawTitle;
+      final rawNotes = _notesCtrl.text.trim();
+      final notes =
+          rawNotes.length > 2000 ? rawNotes.substring(0, 2000) : rawNotes;
       final saved = await ref.read(recorderProvider.notifier).finishAndSave(
             title: title,
-            notes: _notesCtrl.text,
+            notes: notes,
             visibility: _visibility,
             vehicleId: _vehicleId,
             photoPaths: _photoPaths,
@@ -109,9 +134,7 @@ class _SaveDriveSheetState extends ConsumerState<SaveDriveSheet> {
       if (mounted) Navigator.of(context).pop<DriveRecord>(saved);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(ErrorMapper.friendlyMessage(e))),
-        );
+        setState(() => _error = ErrorMapper.friendlyMessage(e));
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -139,40 +162,55 @@ class _SaveDriveSheetState extends ConsumerState<SaveDriveSheet> {
           children: [
             Row(
               children: [
-                Text(
-                  'Save Drive',
-                  style: Theme.of(context).textTheme.titleLarge,
+                Expanded(
+                  child: Text(
+                    'Save Drive',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
                 ),
-                const Spacer(),
                 TextButton(
-                  // Gene - Dec, 20, 2026: confirm before discarding recorded drive
-                  /*
-                  onPressed: _saving
-                      ? null
-                      : () async {
-                          await ref
-                              .read(recorderProvider.notifier)
-                              .discardActive();
-                          if (context.mounted) Navigator.of(context).pop();
-                        },
-                  */
                   onPressed: _saving ? null : _confirmDiscard,
                   child: Text(
                     'Discard',
                     style: TextStyle(color: scheme.error),
                   ),
                 ),
+                IconButton(
+                  tooltip: 'Close save sheet',
+                  onPressed: _saving ? null : () => Navigator.of(context).pop(),
+                  icon: const Icon(Icons.close_rounded),
+                ),
               ],
             ),
+            if (_error != null) ...[
+              const SizedBox(height: 8),
+              Semantics(
+                container: true,
+                liveRegion: true,
+                child: Card(
+                  color: scheme.errorContainer,
+                  child: Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: Text(
+                      _error!,
+                      style: TextStyle(color: scheme.onErrorContainer),
+                    ),
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 8),
+            // Gene - Dec, 25, 2026: wrap stat pills and photo actions so 2x text scale never overflows
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
                 color: scheme.surfaceContainer,
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceAround,
+              child: Wrap(
+                alignment: WrapAlignment.spaceAround,
+                spacing: 14,
+                runSpacing: 8,
                 children: [
                   _StatPill(
                     label: 'Distance',
@@ -192,16 +230,22 @@ class _SaveDriveSheetState extends ConsumerState<SaveDriveSheet> {
             const SizedBox(height: 14),
             TextField(
               controller: _titleCtrl,
+              maxLength: 120,
               textInputAction: TextInputAction.next,
-              decoration: const InputDecoration(labelText: 'Drive Title'),
+              decoration: const InputDecoration(
+                labelText: 'Drive Title',
+                counterText: '',
+              ),
             ),
             const SizedBox(height: 10),
             TextField(
               controller: _notesCtrl,
               maxLines: 2,
+              maxLength: 2000,
               textInputAction: TextInputAction.done,
               decoration: const InputDecoration(
                 labelText: 'Notes (road conditions, highlights)',
+                counterText: '',
               ),
             ),
             if (garage.isNotEmpty) ...[
@@ -246,19 +290,27 @@ class _SaveDriveSheetState extends ConsumerState<SaveDriveSheet> {
                   setState(() => _visibility = set.first),
             ),
             const SizedBox(height: 14),
-            Row(
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 4,
               children: [
                 Text('Photos', style: Theme.of(context).textTheme.labelLarge),
-                const Spacer(),
-                TextButton.icon(
-                  onPressed: () => _addPhoto(source: ImageSource.camera),
-                  icon: const Icon(Icons.photo_camera_rounded),
-                  label: const Text('Camera'),
-                ),
-                TextButton.icon(
-                  onPressed: () => _addPhoto(source: ImageSource.gallery),
-                  icon: const Icon(Icons.add_photo_alternate_rounded),
-                  label: const Text('Gallery'),
+                Wrap(
+                  spacing: 4,
+                  children: [
+                    TextButton.icon(
+                      onPressed: () => _addPhoto(source: ImageSource.camera),
+                      icon: const Icon(Icons.photo_camera_rounded),
+                      label: const Text('Camera'),
+                    ),
+                    TextButton.icon(
+                      onPressed: () => _addPhoto(source: ImageSource.gallery),
+                      icon: const Icon(Icons.add_photo_alternate_rounded),
+                      label: const Text('Gallery'),
+                    ),
+                  ],
                 ),
               ],
             ),

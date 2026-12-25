@@ -244,69 +244,71 @@ class _LiveRecorderScreenState extends ConsumerState<LiveRecorderScreen> {
     return Scaffold(
       body: Stack(
         children: [
-          FlutterMap(
-            mapController: _mapController,
-            options: MapOptions(
-              initialCenter: latestPos,
-              initialZoom: 13.5,
-              onPositionChanged: (_, hasGesture) {
-                if (hasGesture && _followLocation) {
-                  setState(() => _followLocation = false);
-                }
-              },
-            ),
-            children: [
-              // Gene - Dec, 6, 2026: use pure OpenStreetMap tile layer with optional dark filter
-              /*
-              TileLayer(
-                urlTemplate: settings.mapTileStyle.urlTemplate,
-                subdomains: settings.mapTileStyle.subdomains,
-                userAgentPackageName: 'com.vaya.vaya',
-                tileProvider: tileProvider,
-              ),
-              */
-              VayaMapTileLayer(
-                style: settings.mapTileStyle,
-                tileProvider: tileProvider,
-              ),
-              if (polylines.isNotEmpty) PolylineLayer(polylines: polylines),
-              if (hasPosition)
-                MarkerLayer(
-                  markers: [
-                    Marker(
-                      point: latestPos,
-                      width: 28,
-                      height: 28,
-                      child: Transform.rotate(
-                        angle: state.livePoints.isNotEmpty
-                            ? state.currentHeadingDeg * math.pi / 180.0
-                            : 0,
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: VayaColors.electricEmerald,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: Colors.white, width: 2.5),
-                            boxShadow: [
-                              BoxShadow(
-                                color: VayaColors.electricEmerald
-                                    .withValues(alpha: 0.45),
-                                blurRadius: 10,
-                              ),
-                            ],
-                          ),
-                          child: state.livePoints.isNotEmpty
-                              ? const Icon(
-                                  Icons.navigation_rounded,
-                                  size: 14,
-                                  color: Color(0xFF04241B),
-                                )
-                              : null,
-                        ),
-                      ),
-                    ),
-                  ],
+          // Gene - Dec, 25, 2026: give FlutterMap a clean summary label and exclude internal tile/marker semantics
+          Semantics(
+            label: state.isActive
+                ? 'Live GPS route map, ${state.livePoints.length} points recorded'
+                : 'Live GPS map',
+            child: ExcludeSemantics(
+              child: FlutterMap(
+                mapController: _mapController,
+                options: MapOptions(
+                  initialCenter: latestPos,
+                  initialZoom: 13.5,
+                  onPositionChanged: (_, hasGesture) {
+                    if (hasGesture && _followLocation) {
+                      setState(() => _followLocation = false);
+                    }
+                  },
                 ),
-            ],
+                children: [
+                  VayaMapTileLayer(
+                    style: settings.mapTileStyle,
+                    tileProvider: tileProvider,
+                  ),
+                  if (polylines.isNotEmpty) PolylineLayer(polylines: polylines),
+                  if (hasPosition)
+                    MarkerLayer(
+                      markers: [
+                        Marker(
+                          point: latestPos,
+                          width: 28,
+                          height: 28,
+                          child: Transform.rotate(
+                            angle: state.livePoints.isNotEmpty
+                                ? state.currentHeadingDeg * math.pi / 180.0
+                                : 0,
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: VayaColors.electricEmerald,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: Colors.white,
+                                  width: 2.5,
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: VayaColors.electricEmerald
+                                        .withValues(alpha: 0.45),
+                                    blurRadius: 10,
+                                  ),
+                                ],
+                              ),
+                              child: state.livePoints.isNotEmpty
+                                  ? const Icon(
+                                      Icons.navigation_rounded,
+                                      size: 14,
+                                      color: Color(0xFF04241B),
+                                    )
+                                  : null,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                ],
+              ),
+            ),
           ),
           SafeArea(
             child: Padding(
@@ -400,9 +402,10 @@ class _LiveRecorderScreenState extends ConsumerState<LiveRecorderScreen> {
                             runSpacing: 6,
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
-                              const Icon(
+                              // Gene - Dec, 25, 2026: use light-safe warning color on restore icon
+                              Icon(
                                 Icons.restore_rounded,
-                                color: VayaColors.warning,
+                                color: VayaSemanticColors.of(context).warning,
                               ),
                               const Text('Interrupted drive found'),
                               TextButton(
@@ -483,7 +486,9 @@ class _LiveRecorderScreenState extends ConsumerState<LiveRecorderScreen> {
                     ),
                   ],
                   // Gene - Dec, 20, 2026: show live auto-pause, speed alert, and driving event pills
-                  if (state.isAutoPaused ||
+                  // Gene - Dec, 25, 2026: also announce manual pause state in live region
+                  if (state.status == RecorderStatus.paused ||
+                      state.isAutoPaused ||
                       state.isSpeedAlertActive ||
                       state.latestDrivingEvent != null) ...[
                     const SizedBox(height: 8),
@@ -494,6 +499,14 @@ class _LiveRecorderScreenState extends ConsumerState<LiveRecorderScreen> {
                         spacing: 8,
                         runSpacing: 6,
                         children: [
+                          if (state.status == RecorderStatus.paused &&
+                              !state.isAutoPaused)
+                            const StatusBadge(
+                              label: 'PAUSED',
+                              color: VayaColors.warning,
+                              icon: Icons.pause_rounded,
+                              compact: true,
+                            ),
                           if (state.isAutoPaused)
                             const StatusBadge(
                               label: 'AUTO-PAUSED',
@@ -770,6 +783,7 @@ class _LiveRecorderScreenState extends ConsumerState<LiveRecorderScreen> {
                                     children: [
                                       _StripMetric(
                                         label: 'ELEV GAIN',
+                                        semanticsName: 'Elevation gain',
                                         value: UnitsFormatter.formatAltitude(
                                           state.elevationGainM,
                                           settings.unitSystem,
@@ -777,6 +791,7 @@ class _LiveRecorderScreenState extends ConsumerState<LiveRecorderScreen> {
                                       ),
                                       _StripMetric(
                                         label: 'ALT',
+                                        semanticsName: 'Altitude',
                                         value: UnitsFormatter.formatAltitude(
                                           state.currentAltitudeM,
                                           settings.unitSystem,
@@ -784,6 +799,7 @@ class _LiveRecorderScreenState extends ConsumerState<LiveRecorderScreen> {
                                       ),
                                       _StripMetric(
                                         label: 'HDG',
+                                        semanticsName: 'Heading',
                                         value: state.livePoints.isNotEmpty
                                             ? UnitsFormatter
                                                 .formatCompassHeading(
@@ -841,6 +857,42 @@ class _LiveRecorderScreenState extends ConsumerState<LiveRecorderScreen> {
                                             ),
                                           ],
                                         )
+                                else if (textScale >= 1.5)
+                                  Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      NeuButton(
+                                        isPrimary: false,
+                                        onPressed: () {
+                                          if (state.status ==
+                                              RecorderStatus.recording) {
+                                            ref
+                                                .read(recorderProvider.notifier)
+                                                .pauseRecording();
+                                          } else {
+                                            ref
+                                                .read(recorderProvider.notifier)
+                                                .resumeRecording();
+                                          }
+                                        },
+                                        icon: state.status ==
+                                                RecorderStatus.recording
+                                            ? Icons.pause_rounded
+                                            : Icons.play_arrow_rounded,
+                                        label: state.status ==
+                                                RecorderStatus.recording
+                                            ? 'Pause'
+                                            : 'Resume',
+                                      ),
+                                      const SizedBox(height: 8),
+                                      NeuButton(
+                                        onPressed: _openSaveSheet,
+                                        icon: Icons.stop_rounded,
+                                        label: 'Finish',
+                                      ),
+                                    ],
+                                  )
                                 else
                                   Row(
                                     children: [
@@ -929,10 +981,14 @@ class _GpsAccuracyChip extends StatelessWidget {
         : acc <= 30
             ? VayaColors.warning
             : VayaColors.error;
-    return StatusBadge(
-      label: '±${acc.round()}m',
-      color: color,
-      icon: Icons.gps_fixed_rounded,
+    return Semantics(
+      label: 'GPS accuracy plus or minus ${acc.round()} meters',
+      excludeSemantics: true,
+      child: StatusBadge(
+        label: '±${acc.round()}m',
+        color: color,
+        icon: Icons.gps_fixed_rounded,
+      ),
     );
   }
 }
@@ -965,14 +1021,16 @@ class _HudCell extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 2),
-          Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: VayaTypography.tabularStyle(
-              textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w800,
-                color: accent ?? scheme.onSurface,
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(
+              value,
+              style: VayaTypography.tabularStyle(
+                textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  color: accent ?? scheme.onSurface,
+                ),
               ),
             ),
           ),
@@ -986,37 +1044,45 @@ class _StripMetric extends StatelessWidget {
   const _StripMetric({
     required this.label,
     required this.value,
+    this.semanticsName,
   });
 
   final String label;
   final String value;
+  final String? semanticsName;
 
   // Gene - Dec, 23, 2026: stop wrapping _StripMetric in Expanded when inside Wrap
+  // Gene - Dec, 25, 2026: read expanded metric names for screen readers
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          '$label ',
-          style: textTheme.labelSmall?.copyWith(
-            color: scheme.onSurfaceVariant,
-            fontSize: 10,
-            letterSpacing: 0.5,
-          ),
-        ),
-        Text(
-          value,
-          style: VayaTypography.tabularStyle(
-            textTheme.labelMedium?.copyWith(
-              fontWeight: FontWeight.w800,
-              color: scheme.onSurface,
+    return Semantics(
+      label: '${semanticsName ?? label} $value',
+      excludeSemantics: true,
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 4,
+        children: [
+          Text(
+            label,
+            style: textTheme.labelSmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+              fontSize: 10,
+              letterSpacing: 0.5,
             ),
           ),
-        ),
-      ],
+          Text(
+            value,
+            style: VayaTypography.tabularStyle(
+              textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.w800,
+                color: scheme.onSurface,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
   /*

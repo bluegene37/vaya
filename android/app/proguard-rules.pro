@@ -17,3 +17,6 @@
 -dontwarn org.jetbrains.annotations.**
 -dontwarn javax.annotation.**
 -dontwarn com.google.errorprone.annotations.**
+
+# Gene - Dec, 25, 2026: ignore optional Play Core split classes pulled in by Flutter embedding
+-dontwarn com.google.android.play.core.**

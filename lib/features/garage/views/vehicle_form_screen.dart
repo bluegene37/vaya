@@ -7,6 +7,9 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 // Gene - Dec, 23, 2026: map vehicle save errors to friendly SnackBar messages
 import 'package:vaya/core/utils/error_mapper.dart';
+// Gene - Dec, 25, 2026: resolve synced remote vehicle photos on edit and handle media errors
+import 'package:vaya/data/remote/supabase_client_provider.dart';
+import 'package:vaya/data/remote/supabase_media_helper.dart';
 import 'package:vaya/data/repositories/vehicle_repository.dart';
 import 'package:vaya/data/services/media_service.dart';
 import 'package:vaya/domain/models/enums.dart';
@@ -57,6 +60,10 @@ class _VehicleFormScreenState extends ConsumerState<VehicleFormScreen> {
   String _colorHex = '#10D9A3';
   bool _isPrimary = false;
   String? _photoPath;
+  // Gene - Dec, 25, 2026: track remote photoUrl on edit, validation banner, and mod limit
+  String? _remotePhotoUrl;
+  String? _validationError;
+  static const int _maxMods = 50;
   // Gene - Dec, 23, 2026: allow clearing vehicle cover photo and name swatches for screen readers
   bool _clearPhoto = false;
   List<String> _mods = [];
@@ -116,13 +123,16 @@ class _VehicleFormScreenState extends ConsumerState<VehicleFormScreen> {
     _colorHex = v.colorHex;
     _isPrimary = v.isPrimary;
     _photoPath = v.photoPath;
+    _remotePhotoUrl = v.photoUrl;
     _mods = List<String>.from(v.mods);
   }
 
   // Gene - Dec, 20, 2026: let users pick camera or gallery for vehicle cover photo
+  // Gene - Dec, 25, 2026: catch camera/photo permission errors and add close button to picker sheet
   Future<void> _pickPhoto() async {
     final source = await showModalBottomSheet<ImageSource>(
       context: context,
+      showDragHandle: true,
       builder: (ctx) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -142,21 +152,39 @@ class _VehicleFormScreenState extends ConsumerState<VehicleFormScreen> {
       ),
     );
     if (source == null) return;
-    final path = await ref.read(mediaServiceProvider).pickAndPersistImage(
-          source: source,
-          folder: 'vehicles',
+    try {
+      final path = await ref.read(mediaServiceProvider).pickAndPersistImage(
+            source: source,
+            folder: 'vehicles',
+          );
+      if (path != null && mounted) {
+        final previous = _photoPath;
+        setState(() {
+          _photoPath = path;
+          _clearPhoto = false;
+        });
+        if (previous != null && previous != path) {
+          await MediaService.deleteLocalFile(previous);
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(ErrorMapper.friendlyMessage(e))),
         );
-    if (path != null && mounted) {
-      setState(() {
-        _photoPath = path;
-        _clearPhoto = false;
-      });
+      }
     }
   }
 
   void _addMod() {
     final text = _modInputCtrl.text.trim();
     if (text.isEmpty) return;
+    if (_mods.length >= _maxMods) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('You can add up to 50 mods per vehicle.')),
+      );
+      return;
+    }
     if (!_mods.contains(text)) {
       setState(() => _mods = [..._mods, text]);
     }
@@ -164,8 +192,16 @@ class _VehicleFormScreenState extends ConsumerState<VehicleFormScreen> {
   }
 
   Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
-    setState(() => _saving = true);
+    if (!_formKey.currentState!.validate()) {
+      setState(
+        () => _validationError = 'Please fix the highlighted fields before saving.',
+      );
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _validationError = null;
+    });
 
     try {
       final repo = ref.read(vehicleRepositoryProvider);
@@ -234,6 +270,114 @@ class _VehicleFormScreenState extends ConsumerState<VehicleFormScreen> {
     _populateIfNeeded();
     final isEdit = widget.vehicleId != null;
     final scheme = Theme.of(context).colorScheme;
+    final isLargeText = MediaQuery.textScalerOf(context).scale(1.0) >= 1.4;
+    final hasLocalPhoto =
+        !_clearPhoto && _photoPath != null && File(_photoPath!).existsSync();
+    final resolvedRemotePhoto = (!_clearPhoto &&
+            !hasLocalPhoto &&
+            _remotePhotoUrl != null &&
+            _remotePhotoUrl!.isNotEmpty)
+        ? SupabaseMediaHelper.resolveForClient(
+            bucket: 'vehicle-photos',
+            rawRef: _remotePhotoUrl!,
+            client: ref.watch(supabaseClientProvider),
+          )
+        : null;
+    final hasAnyPhoto = hasLocalPhoto || resolvedRemotePhoto != null;
+
+    Widget buildMakeField() => TextFormField(
+          controller: _makeCtrl,
+          maxLength: 80,
+          textInputAction: TextInputAction.next,
+          decoration: const InputDecoration(
+            labelText: 'Make *',
+            hintText: 'Porsche / Ducati',
+            counterText: '',
+          ),
+          validator: (v) {
+            final trimmed = v?.trim() ?? '';
+            if (trimmed.isEmpty) return 'Required';
+            if (trimmed.length > 80) return 'Max 80 chars';
+            return null;
+          },
+        );
+
+    Widget buildModelField() => TextFormField(
+          controller: _modelCtrl,
+          maxLength: 80,
+          textInputAction: TextInputAction.next,
+          decoration: const InputDecoration(
+            labelText: 'Model *',
+            hintText: '911 GT3 / V4S',
+            counterText: '',
+          ),
+          validator: (v) {
+            final trimmed = v?.trim() ?? '';
+            if (trimmed.isEmpty) return 'Required';
+            if (trimmed.length > 80) return 'Max 80 chars';
+            return null;
+          },
+        );
+
+    Widget buildYearField() => TextFormField(
+          controller: _yearCtrl,
+          keyboardType: TextInputType.number,
+          textInputAction: TextInputAction.next,
+          decoration: const InputDecoration(
+            labelText: 'Year',
+            hintText: '2024',
+          ),
+          validator: (v) {
+            final trimmed = v?.trim() ?? '';
+            if (trimmed.isEmpty) return null;
+            final parsed = int.tryParse(trimmed);
+            if (parsed == null || parsed < 1900 || parsed > 2035) {
+              return '1900-2035';
+            }
+            return null;
+          },
+        );
+
+    Widget buildTrimField() => TextFormField(
+          controller: _trimCtrl,
+          maxLength: 80,
+          textInputAction: TextInputAction.next,
+          decoration: const InputDecoration(
+            labelText: 'Trim / Spec',
+            hintText: 'Competition / SP2',
+            counterText: '',
+          ),
+        );
+
+    Widget buildEngineField() => TextFormField(
+          controller: _engineCtrl,
+          maxLength: 120,
+          textInputAction: TextInputAction.next,
+          decoration: const InputDecoration(
+            labelText: 'Engine',
+            hintText: '4.0L Flat-6 / 1103cc V4',
+            counterText: '',
+          ),
+        );
+
+    Widget buildHpField() => TextFormField(
+          controller: _hpCtrl,
+          keyboardType: TextInputType.number,
+          textInputAction: TextInputAction.next,
+          decoration: const InputDecoration(
+            labelText: 'HP',
+            hintText: '502',
+          ),
+          validator: (v) {
+            final trimmed = v?.trim() ?? '';
+            if (trimmed.isEmpty) return null;
+            final parsed = int.tryParse(trimmed);
+            if (parsed == null || parsed < 1 || parsed > 5000) {
+              return '1-5000';
+            }
+            return null;
+          },
+        );
 
     return Scaffold(
       appBar: AppBar(
@@ -250,8 +394,30 @@ class _VehicleFormScreenState extends ConsumerState<VehicleFormScreen> {
       body: Form(
         key: _formKey,
         child: ListView(
+          // Gene - Dec, 25, 2026: keep all form fields mounted while scrolled so Form.validate always checks Make and Model
+          scrollCacheExtent: const ScrollCacheExtent.pixels(2500),
           padding: const EdgeInsets.all(16),
           children: [
+            // Gene - Dec, 25, 2026: moved validation banner to a fixed slot above the Save button so ListView child indices stay stable
+            /*
+            if (_validationError != null) ...[
+              Semantics(
+                container: true,
+                liveRegion: true,
+                child: Card(
+                  color: scheme.errorContainer,
+                  child: Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: Text(
+                      _validationError!,
+                      style: TextStyle(color: scheme.onErrorContainer),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+            */
             SegmentedButton<VehicleType>(
               segments: const [
                 ButtonSegment(
@@ -270,34 +436,53 @@ class _VehicleFormScreenState extends ConsumerState<VehicleFormScreen> {
             ),
             const SizedBox(height: 16),
             // Gene - Dec, 23, 2026: support removing cover photo and avoid nested duplicate tap targets
+            // Gene - Dec, 25, 2026: render synced remote cover photos and let the empty photo prompt grow at 2x text scale
+            /*
             Container(
-              height: 150,
+              constraints: const BoxConstraints(minHeight: 150, maxHeight: 180),
+            */
+            Container(
+              height: hasAnyPhoto ? 180 : null,
+              constraints: const BoxConstraints(minHeight: 150),
               decoration: BoxDecoration(
                 color: scheme.surfaceContainerLow,
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(color: scheme.outlineVariant),
               ),
               clipBehavior: Clip.antiAlias,
-              child: !_clearPhoto &&
-                      _photoPath != null &&
-                      File(_photoPath!).existsSync()
+              child: hasAnyPhoto
                   ? Stack(
                       fit: StackFit.expand,
                       children: [
-                        Image.file(
-                          File(_photoPath!),
-                          fit: BoxFit.cover,
-                          semanticLabel: 'Selected vehicle cover photo',
-                        ),
+                        if (hasLocalPhoto)
+                          Image.file(
+                            File(_photoPath!),
+                            fit: BoxFit.cover,
+                            semanticLabel: 'Selected vehicle cover photo',
+                          )
+                        else
+                          Image.network(
+                            resolvedRemotePhoto!.url,
+                            headers: resolvedRemotePhoto.headers,
+                            fit: BoxFit.cover,
+                            semanticLabel: 'Synced vehicle cover photo',
+                            errorBuilder: (_, _, _) => const Center(
+                              child: Icon(Icons.broken_image_outlined, size: 36),
+                            ),
+                          ),
                         Positioned(
+                          left: 10,
                           right: 10,
                           bottom: 10,
                           child: Wrap(
+                            alignment: WrapAlignment.end,
                             spacing: 8,
+                            runSpacing: 6,
                             children: [
                               FilledButton.tonalIcon(
                                 onPressed: () => setState(() {
                                   _photoPath = null;
+                                  _remotePhotoUrl = null;
                                   _clearPhoto = true;
                                 }),
                                 icon: const Icon(Icons.delete_outline_rounded),
@@ -321,17 +506,24 @@ class _VehicleFormScreenState extends ConsumerState<VehicleFormScreen> {
                         type: MaterialType.transparency,
                         child: InkWell(
                           onTap: _pickPhoto,
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                Icons.add_a_photo_rounded,
-                                size: 32,
-                                color: parseVehicleColor(_colorHex),
-                              ),
-                              const SizedBox(height: 8),
-                              const Text('Add Cover Photo (optional)'),
-                            ],
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  Icons.add_a_photo_rounded,
+                                  size: 32,
+                                  color: parseVehicleColor(_colorHex),
+                                ),
+                                const SizedBox(height: 8),
+                                const Text(
+                                  'Add Cover Photo (optional)',
+                                  textAlign: TextAlign.center,
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -340,116 +532,52 @@ class _VehicleFormScreenState extends ConsumerState<VehicleFormScreen> {
             const SizedBox(height: 16),
             TextFormField(
               controller: _nicknameCtrl,
+              maxLength: 80,
               textInputAction: TextInputAction.next,
               decoration: const InputDecoration(
                 labelText: 'Garage Nickname',
                 hintText: 'e.g. Apex GT or Sunday Panigale',
+                counterText: '',
               ),
             ),
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: TextFormField(
-                    controller: _makeCtrl,
-                    textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(
-                      labelText: 'Make *',
-                      hintText: 'Porsche / Ducati',
-                    ),
-                    validator: (v) =>
-                        v == null || v.trim().isEmpty ? 'Required' : null,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: TextFormField(
-                    controller: _modelCtrl,
-                    textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(
-                      labelText: 'Model *',
-                      hintText: '911 GT3 / V4S',
-                    ),
-                    validator: (v) =>
-                        v == null || v.trim().isEmpty ? 'Required' : null,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: TextFormField(
-                    controller: _yearCtrl,
-                    keyboardType: TextInputType.number,
-                    textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(
-                      labelText: 'Year',
-                      hintText: '2024',
-                    ),
-                    // Gene - Dec, 20, 2026: validate year and horsepower ranges
-                    validator: (v) {
-                      final trimmed = v?.trim() ?? '';
-                      if (trimmed.isEmpty) return null;
-                      final parsed = int.tryParse(trimmed);
-                      if (parsed == null || parsed < 1900 || parsed > 2035) {
-                        return '1900-2035';
-                      }
-                      return null;
-                    },
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: TextFormField(
-                    controller: _trimCtrl,
-                    textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(
-                      labelText: 'Trim / Spec',
-                      hintText: 'Competition / SP2',
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  flex: 2,
-                  child: TextFormField(
-                    controller: _engineCtrl,
-                    textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(
-                      labelText: 'Engine',
-                      hintText: '4.0L Flat-6 / 1103cc V4',
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: TextFormField(
-                    controller: _hpCtrl,
-                    keyboardType: TextInputType.number,
-                    textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(
-                      labelText: 'HP',
-                      hintText: '502',
-                    ),
-                    validator: (v) {
-                      final trimmed = v?.trim() ?? '';
-                      if (trimmed.isEmpty) return null;
-                      final parsed = int.tryParse(trimmed);
-                      if (parsed == null || parsed < 1 || parsed > 5000) {
-                        return '1-5000';
-                      }
-                      return null;
-                    },
-                  ),
-                ),
-              ],
-            ),
+            if (isLargeText) ...[
+              buildMakeField(),
+              const SizedBox(height: 12),
+              buildModelField(),
+              const SizedBox(height: 12),
+              buildYearField(),
+              const SizedBox(height: 12),
+              buildTrimField(),
+              const SizedBox(height: 12),
+              buildEngineField(),
+              const SizedBox(height: 12),
+              buildHpField(),
+            ] else ...[
+              Row(
+                children: [
+                  Expanded(child: buildMakeField()),
+                  const SizedBox(width: 12),
+                  Expanded(child: buildModelField()),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(child: buildYearField()),
+                  const SizedBox(width: 12),
+                  Expanded(child: buildTrimField()),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(flex: 2, child: buildEngineField()),
+                  const SizedBox(width: 12),
+                  Expanded(child: buildHpField()),
+                ],
+              ),
+            ],
             const SizedBox(height: 16),
             Text(
               'Accent Color',
@@ -549,6 +677,7 @@ class _VehicleFormScreenState extends ConsumerState<VehicleFormScreen> {
                   for (final mod in _mods)
                     InputChip(
                       label: Text(mod),
+                      deleteButtonTooltipMessage: 'Remove $mod',
                       onDeleted: () => setState(
                         () => _mods = _mods.where((m) => m != mod).toList(),
                       ),
@@ -565,6 +694,27 @@ class _VehicleFormScreenState extends ConsumerState<VehicleFormScreen> {
               onChanged: (v) => setState(() => _isPrimary = v),
             ),
             const SizedBox(height: 20),
+            // Gene - Dec, 25, 2026: keep validation banner in a constant slot right above Save so field states are preserved
+            if (_validationError == null)
+              const SizedBox.shrink()
+            else
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Semantics(
+                  container: true,
+                  liveRegion: true,
+                  child: Card(
+                    color: scheme.errorContainer,
+                    child: Padding(
+                      padding: const EdgeInsets.all(10),
+                      child: Text(
+                        _validationError!,
+                        style: TextStyle(color: scheme.onErrorContainer),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             FilledButton(
               onPressed: _saving ? null : _save,
               child: _saving

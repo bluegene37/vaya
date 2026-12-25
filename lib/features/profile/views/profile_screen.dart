@@ -6,6 +6,8 @@ import 'package:intl/intl.dart';
 import 'package:go_router/go_router.dart';
 import 'package:vaya/core/providers/settings_providers.dart';
 import 'package:vaya/core/theme/vaya_theme.dart';
+// Gene - Dec, 25, 2026: surface friendly errors during account deletion and sync
+import 'package:vaya/core/utils/error_mapper.dart';
 import 'package:vaya/core/utils/units_formatter.dart';
 import 'package:vaya/core/widgets/kpi_card.dart';
 // Gene - Dec, 6, 2026: use NeuSurface across Profile cards
@@ -31,72 +33,101 @@ class ProfileScreen extends ConsumerWidget {
 
     // Gene - Dec, 20, 2026: dispose dialog text controllers cleanly
     // Gene - Dec, 24, 2026: validate profile fields before saving to match database constraints
+    // Gene - Dec, 25, 2026: announce profile validation failures via live region
     try {
+      String? validationBanner;
       final saved = await showDialog<bool>(
         context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Edit Driver Profile'),
-          content: Form(
-            key: formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextFormField(
-                  controller: nameCtrl,
-                  autofocus: true,
-                  textInputAction: TextInputAction.next,
-                  maxLength: 80,
-                  decoration: const InputDecoration(labelText: 'Display Name'),
-                  validator: (v) {
-                    final trimmed = v?.trim() ?? '';
-                    if (trimmed.isEmpty) return 'Required';
-                    if (trimmed.length > 80) return 'Max 80 characters';
-                    return null;
-                  },
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            title: const Text('Edit Driver Profile'),
+            content: SingleChildScrollView(
+              child: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (validationBanner != null) ...[
+                      Semantics(
+                        container: true,
+                        liveRegion: true,
+                        child: Text(
+                          validationBanner!,
+                          style: TextStyle(
+                            color: Theme.of(ctx).colorScheme.error,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                    TextFormField(
+                      controller: nameCtrl,
+                      autofocus: true,
+                      textInputAction: TextInputAction.next,
+                      maxLength: 80,
+                      decoration:
+                          const InputDecoration(labelText: 'Display Name'),
+                      validator: (v) {
+                        final trimmed = v?.trim() ?? '';
+                        if (trimmed.isEmpty) return 'Required';
+                        if (trimmed.length > 80) return 'Max 80 characters';
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: userCtrl,
+                      textInputAction: TextInputAction.next,
+                      maxLength: 24,
+                      decoration: const InputDecoration(
+                        labelText: 'Username',
+                        prefixText: '@',
+                      ),
+                      validator: (v) {
+                        final trimmed = v?.trim() ?? '';
+                        if (!handleRegex.hasMatch(trimmed)) {
+                          return 'Use 3-24 letters, numbers, or _';
+                        }
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: bioCtrl,
+                      maxLines: 2,
+                      maxLength: 500,
+                      textInputAction: TextInputAction.done,
+                      decoration: const InputDecoration(labelText: 'Bio'),
+                      validator: (v) => (v?.trim().length ?? 0) > 500
+                          ? 'Max 500 characters'
+                          : null,
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  controller: userCtrl,
-                  textInputAction: TextInputAction.next,
-                  maxLength: 24,
-                  decoration: const InputDecoration(
-                    labelText: 'Username',
-                    prefixText: '@',
-                  ),
-                  validator: (v) {
-                    final trimmed = v?.trim() ?? '';
-                    if (!handleRegex.hasMatch(trimmed)) {
-                      return 'Use 3-24 letters, numbers, or _';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  controller: bioCtrl,
-                  maxLines: 2,
-                  maxLength: 500,
-                  textInputAction: TextInputAction.done,
-                  decoration: const InputDecoration(labelText: 'Bio'),
-                  validator: (v) =>
-                      (v?.trim().length ?? 0) > 500 ? 'Max 500 characters' : null,
-                ),
-              ],
+              ),
             ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  if (!formKey.currentState!.validate()) {
+                    setDialogState(
+                      () => validationBanner =
+                          'Fix the highlighted fields before saving.',
+                    );
+                    return;
+                  }
+                  Navigator.pop(ctx, true);
+                },
+                child: const Text('Save'),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                if (!formKey.currentState!.validate()) return;
-                Navigator.pop(ctx, true);
-              },
-              child: const Text('Save'),
-            ),
-          ],
         ),
       );
 
@@ -248,85 +279,148 @@ class ProfileScreen extends ConsumerWidget {
             style: Theme.of(context).textTheme.titleMedium,
           ),
           const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: KpiCard(
-                  label: 'All-Time Top Speed',
-                  value: records.topSpeedMps > 0
-                      ? UnitsFormatter.formatSpeed(
-                          records.topSpeedMps,
-                          unit,
-                          includeUnit: false,
-                        )
-                      : '--',
-                  unit: records.topSpeedMps > 0
-                      ? UnitsFormatter.speedUnit(unit)
-                      : null,
-                  icon: Icons.bolt_rounded,
-                  // Gene - Dec, 23, 2026: use light-safe semantic accents on KPI cards
-                  // accentColor: VayaColors.speedPeak,
-                  accentColor: semantic.peak,
-                ),
+          // Gene - Dec, 25, 2026: stack KPI cards on large text scales so values never clip
+          if (MediaQuery.textScalerOf(context).scale(1.0) >= 1.5) ...[
+            KpiCard(
+              label: 'All-Time Top Speed',
+              value: records.topSpeedMps > 0
+                  ? UnitsFormatter.formatSpeed(
+                      records.topSpeedMps,
+                      unit,
+                      includeUnit: false,
+                    )
+                  : '--',
+              unit: records.topSpeedMps > 0
+                  ? UnitsFormatter.speedUnit(unit)
+                  : null,
+              icon: Icons.bolt_rounded,
+              accentColor: semantic.peak,
+            ),
+            const SizedBox(height: 10),
+            KpiCard(
+              label: 'Longest Drive',
+              value: records.longestDistanceMeters > 0
+                  ? UnitsFormatter.formatDistance(
+                      records.longestDistanceMeters,
+                      unit,
+                      includeUnit: false,
+                    )
+                  : '--',
+              unit: records.longestDistanceMeters > 0
+                  ? UnitsFormatter.distanceUnit(unit)
+                  : null,
+              icon: Icons.emoji_events_rounded,
+              accentColor: semantic.warning,
+            ),
+            const SizedBox(height: 10),
+            KpiCard(
+              label: 'Lifetime Distance',
+              value: UnitsFormatter.formatDistance(
+                records.totalDistanceMeters,
+                unit,
+                includeUnit: false,
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: KpiCard(
-                  label: 'Longest Drive',
-                  value: records.longestDistanceMeters > 0
-                      ? UnitsFormatter.formatDistance(
-                          records.longestDistanceMeters,
-                          unit,
-                          includeUnit: false,
-                        )
-                      : '--',
-                  unit: records.longestDistanceMeters > 0
-                      ? UnitsFormatter.distanceUnit(unit)
-                      : null,
-                  icon: Icons.emoji_events_rounded,
-                  // accentColor: VayaColors.warning,
-                  accentColor: semantic.warning,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: KpiCard(
-                  label: 'Lifetime Distance',
-                  value: UnitsFormatter.formatDistance(
-                    records.totalDistanceMeters,
-                    unit,
-                    includeUnit: false,
+              unit: UnitsFormatter.distanceUnit(unit),
+              icon: Icons.straighten_rounded,
+              accentColor: scheme.secondary,
+            ),
+            const SizedBox(height: 10),
+            KpiCard(
+              label: 'Highest Climb',
+              value: records.highestElevationGainM > 0
+                  ? UnitsFormatter.formatAltitude(
+                      records.highestElevationGainM,
+                      unit,
+                      includeUnit: false,
+                    )
+                  : '--',
+              unit: records.highestElevationGainM > 0
+                  ? UnitsFormatter.altitudeUnit(unit)
+                  : null,
+              icon: Icons.terrain_rounded,
+              accentColor: semantic.success,
+            ),
+          ] else ...[
+            Row(
+              children: [
+                Expanded(
+                  child: KpiCard(
+                    label: 'All-Time Top Speed',
+                    value: records.topSpeedMps > 0
+                        ? UnitsFormatter.formatSpeed(
+                            records.topSpeedMps,
+                            unit,
+                            includeUnit: false,
+                          )
+                        : '--',
+                    unit: records.topSpeedMps > 0
+                        ? UnitsFormatter.speedUnit(unit)
+                        : null,
+                    icon: Icons.bolt_rounded,
+                    // Gene - Dec, 23, 2026: use light-safe semantic accents on KPI cards
+                    // accentColor: VayaColors.speedPeak,
+                    accentColor: semantic.peak,
                   ),
-                  unit: UnitsFormatter.distanceUnit(unit),
-                  icon: Icons.straighten_rounded,
-                  accentColor: scheme.secondary,
                 ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: KpiCard(
-                  label: 'Highest Climb',
-                  value: records.highestElevationGainM > 0
-                      ? UnitsFormatter.formatAltitude(
-                          records.highestElevationGainM,
-                          unit,
-                          includeUnit: false,
-                        )
-                      : '--',
-                  unit: records.highestElevationGainM > 0
-                      ? UnitsFormatter.altitudeUnit(unit)
-                      : null,
-                  icon: Icons.terrain_rounded,
-                  // accentColor: VayaColors.success,
-                  accentColor: semantic.success,
+                const SizedBox(width: 10),
+                Expanded(
+                  child: KpiCard(
+                    label: 'Longest Drive',
+                    value: records.longestDistanceMeters > 0
+                        ? UnitsFormatter.formatDistance(
+                            records.longestDistanceMeters,
+                            unit,
+                            includeUnit: false,
+                          )
+                        : '--',
+                    unit: records.longestDistanceMeters > 0
+                        ? UnitsFormatter.distanceUnit(unit)
+                        : null,
+                    icon: Icons.emoji_events_rounded,
+                    // accentColor: VayaColors.warning,
+                    accentColor: semantic.warning,
+                  ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: KpiCard(
+                    label: 'Lifetime Distance',
+                    value: UnitsFormatter.formatDistance(
+                      records.totalDistanceMeters,
+                      unit,
+                      includeUnit: false,
+                    ),
+                    unit: UnitsFormatter.distanceUnit(unit),
+                    icon: Icons.straighten_rounded,
+                    accentColor: scheme.secondary,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: KpiCard(
+                    label: 'Highest Climb',
+                    value: records.highestElevationGainM > 0
+                        ? UnitsFormatter.formatAltitude(
+                            records.highestElevationGainM,
+                            unit,
+                            includeUnit: false,
+                          )
+                        : '--',
+                    unit: records.highestElevationGainM > 0
+                        ? UnitsFormatter.altitudeUnit(unit)
+                        : null,
+                    icon: Icons.terrain_rounded,
+                    // accentColor: VayaColors.success,
+                    accentColor: semantic.success,
+                  ),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 20),
           Text(
             'Cloud Backup & Sync',
@@ -453,7 +547,12 @@ class _CloudSyncCard extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
+            // Gene - Dec, 25, 2026: wrap sync header and actions at 2x text scale, add Sync & Sign Out and Delete Account
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 10,
+              runSpacing: 6,
               children: [
                 StatusBadge(
                   label: syncStatus.phase == SyncEnginePhase.syncing
@@ -466,7 +565,6 @@ class _CloudSyncCard extends ConsumerWidget {
                       : VayaColors.success,
                   icon: Icons.cloud_done_rounded,
                 ),
-                const Spacer(),
                 Text(
                   '${syncStatus.pendingCount} pending',
                   style: Theme.of(context)
@@ -514,7 +612,10 @@ class _CloudSyncCard extends ConsumerWidget {
               },
             ),
             // Gene - Dec, 23, 2026: forceRetry on manual sync and warn before signing out with pending changes
-            Row(
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 FilledButton.icon(
                   onPressed: syncStatus.phase == SyncEnginePhase.syncing
@@ -525,34 +626,65 @@ class _CloudSyncCard extends ConsumerWidget {
                   icon: const Icon(Icons.sync_rounded),
                   label: const Text('Sync Now'),
                 ),
-                const SizedBox(width: 10),
                 TextButton(
                   onPressed: () async {
+                    String? action = 'signout';
                     if (syncStatus.pendingCount > 0) {
-                      final proceed = await showDialog<bool>(
+                      action = await showDialog<String>(
                         context: context,
                         builder: (ctx) => AlertDialog(
                           title: const Text('Unsynced changes'),
                           content: Text(
-                            'You have ${syncStatus.pendingCount} unsynced item(s). Sign out anyway?',
+                            'You have ${syncStatus.pendingCount} unsynced item(s). Signing out clears local cached data for this account.',
                           ),
                           actions: [
                             TextButton(
-                              onPressed: () => Navigator.pop(ctx, false),
+                              onPressed: () => Navigator.pop(ctx, 'cancel'),
                               child: const Text('Cancel'),
                             ),
+                            OutlinedButton(
+                              onPressed: () => Navigator.pop(ctx, 'sync_first'),
+                              child: const Text('Sync & Sign Out'),
+                            ),
                             FilledButton(
-                              onPressed: () => Navigator.pop(ctx, true),
-                              child: const Text('Sign Out'),
+                              onPressed: () => Navigator.pop(ctx, 'signout'),
+                              child: const Text('Sign Out & Clear'),
                             ),
                           ],
                         ),
                       );
-                      if (proceed != true) return;
                     }
-                    await ref.read(authRepositoryProvider).signOut();
+                    if (action == null || action == 'cancel') return;
+                    if (action == 'sync_first') {
+                      await ref
+                          .read(syncStatusProvider.notifier)
+                          .syncNow(forceRetry: true);
+                      if (ref.read(syncStatusProvider).phase ==
+                          SyncEnginePhase.error) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Sync failed. Stayed signed in so local changes are not lost.',
+                              ),
+                            ),
+                          );
+                        }
+                        return;
+                      }
+                    }
+                    await ref
+                        .read(authRepositoryProvider)
+                        .signOut(userId: profile?.id);
                   },
                   child: const Text('Sign Out'),
+                ),
+                TextButton(
+                  onPressed: () => _confirmDeleteAccount(context, ref),
+                  child: Text(
+                    'Delete Account',
+                    style: TextStyle(color: scheme.error),
+                  ),
                 ),
               ],
             ),
@@ -560,5 +692,77 @@ class _CloudSyncCard extends ConsumerWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _confirmDeleteAccount(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    final confirmCtrl = TextEditingController();
+    bool? confirmed;
+    try {
+      confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            final canDelete = confirmCtrl.text.trim().toUpperCase() == 'DELETE';
+            return AlertDialog(
+              title: const Text('Delete Account Permanently?'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'This permanently deletes your Vaya cloud account, garage vehicles, drives, and uploaded photos, and clears cached account data from this device. Local guest data is not affected.',
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: confirmCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Type DELETE to confirm',
+                      ),
+                      onChanged: (_) => setDialogState(() {}),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Theme.of(ctx).colorScheme.error,
+                    foregroundColor: Theme.of(ctx).colorScheme.onError,
+                  ),
+                  onPressed: canDelete ? () => Navigator.pop(ctx, true) : null,
+                  child: const Text('Delete Account'),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+    } finally {
+      confirmCtrl.dispose();
+    }
+
+    if (confirmed != true) return;
+    try {
+      await ref.read(authRepositoryProvider).deleteAccount();
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Your Vaya account has been deleted.')),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(ErrorMapper.friendlyMessage(e))),
+        );
+      }
+    }
   }
 }

@@ -6,6 +6,8 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:vaya/core/providers/settings_providers.dart';
 import 'package:vaya/core/theme/vaya_theme.dart';
+// Gene - Dec, 25, 2026: map drive feed errors cleanly
+import 'package:vaya/core/utils/error_mapper.dart';
 import 'package:vaya/core/utils/units_formatter.dart';
 import 'package:vaya/core/widgets/route_thumbnail_painter.dart';
 import 'package:vaya/core/widgets/status_badge.dart';
@@ -259,11 +261,26 @@ class _DrivesScreenState extends ConsumerState<DrivesScreen> {
           ),
           const SizedBox(height: 14),
           drivesAsync.when(
-            loading: () => const Padding(
-              padding: EdgeInsets.all(36),
-              child: Center(child: CircularProgressIndicator()),
+            loading: () => Padding(
+              padding: const EdgeInsets.all(36),
+              child: Center(
+                child: Semantics(
+                  label: 'Loading drives',
+                  child: const CircularProgressIndicator(),
+                ),
+              ),
             ),
-            error: (err, _) => Text('Error loading drives: $err'),
+            error: (err, _) => Padding(
+              padding: const EdgeInsets.all(24),
+              child: Semantics(
+                container: true,
+                liveRegion: true,
+                child: Text(
+                  ErrorMapper.friendlyMessage(err),
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ),
             data: (drives) {
               if (drives.isEmpty) {
                 if (filter.hasActiveFilters && records.totalDrives > 0) {
@@ -670,62 +687,78 @@ class _DriveFeedCard extends StatelessWidget {
 
     // Gene - Dec, 6, 2026: sculpt drive card with raised surface and inset route preview
     // Gene - Dec, 23, 2026: wrap badges, adapt stats at large text, and use light-safe accents
+    // Gene - Dec, 25, 2026: decouple card tap area from Share IconButton so buttons never nest in semantics
+    final cardSemantics =
+        '${drive.title}, ${UnitsFormatter.formatDistance(drive.distanceMeters, unit)}, top speed ${UnitsFormatter.formatSpeed(drive.maxSpeedMps, unit)}';
+    final brightness = Theme.of(context).brightness;
     return NeuSurface(
       style: NeuStyle.raised,
       borderRadius: 20,
-      semanticsLabel:
-          '${drive.title}, ${UnitsFormatter.formatDistance(drive.distanceMeters, unit)}, top speed ${UnitsFormatter.formatSpeed(drive.maxSpeedMps, unit)}',
-      onTap: () => context.push('/drives/${drive.id}'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
-            child: NeuSurface(
-              style: NeuStyle.inset,
-              borderRadius: 14,
-              height: 112,
-              width: double.infinity,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  ExcludeSemantics(
-                    child: CustomPaint(
-                      painter: RouteThumbnailPainter(
-                        samples: drive.telemetrySamples,
-                        strokeWidth: 3.4,
-                        gridColor: scheme.onSurface,
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.all(10),
-                    child: Align(
-                      alignment: Alignment.topLeft,
-                      child: Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          StatusBadge(
-                            label: drive.mode.label,
-                            color: VayaColors.electricEmerald,
-                            icon: drive.mode.icon,
-                            compact: true,
-                          ),
-                          if (isTopSpeedPr || isLongestPr)
-                            StatusBadge(
-                              label: isTopSpeedPr
-                                  ? 'TOP SPEED PR'
-                                  : 'LONGEST PR',
-                              color: VayaColors.warning,
-                              icon: Icons.emoji_events_rounded,
-                              compact: true,
+          Semantics(
+            button: true,
+            label: 'Open $cardSemantics',
+            excludeSemantics: true,
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(20),
+                ),
+                onTap: () => context.push('/drives/${drive.id}'),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
+                  child: NeuSurface(
+                    style: NeuStyle.inset,
+                    borderRadius: 14,
+                    height: 112,
+                    width: double.infinity,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        ExcludeSemantics(
+                          child: CustomPaint(
+                            painter: RouteThumbnailPainter(
+                              samples: drive.telemetrySamples,
+                              strokeWidth: 3.4,
+                              gridColor: scheme.onSurface,
+                              brightness: brightness,
                             ),
-                        ],
-                      ),
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.all(10),
+                          child: Align(
+                            alignment: Alignment.topLeft,
+                            child: Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                StatusBadge(
+                                  label: drive.mode.label,
+                                  color: VayaColors.electricEmerald,
+                                  icon: drive.mode.icon,
+                                  compact: true,
+                                ),
+                                if (isTopSpeedPr || isLongestPr)
+                                  StatusBadge(
+                                    label: isTopSpeedPr
+                                        ? 'TOP SPEED PR'
+                                        : 'LONGEST PR',
+                                    color: VayaColors.warning,
+                                    icon: Icons.emoji_events_rounded,
+                                    compact: true,
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ],
+                ),
               ),
             ),
           ),
@@ -737,25 +770,39 @@ class _DriveFeedCard extends StatelessWidget {
                 Row(
                   children: [
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            drive.title,
-                            style: textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w700,
+                      child: Semantics(
+                        button: true,
+                        label: 'View details for ${drive.title}',
+                        child: Material(
+                          type: MaterialType.transparency,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: () => context.push('/drives/${drive.id}'),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 4),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    drive.title,
+                                    style: textTheme.titleMedium?.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    vehicle == null
+                                        ? dateLabel
+                                        : '${vehicle!.displayName} • $dateLabel',
+                                    style: textTheme.bodySmall?.copyWith(
+                                      color: scheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            vehicle == null
-                                ? dateLabel
-                                : '${vehicle!.displayName} • $dateLabel',
-                            style: textTheme.bodySmall?.copyWith(
-                              color: scheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                     IconButton(
@@ -1013,14 +1060,16 @@ class _CardStat extends StatelessWidget {
             style: textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
           ),
           const SizedBox(height: 2),
-          Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: VayaTypography.tabularStyle(
-              textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w700,
-                color: color ?? scheme.onSurface,
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(
+              value,
+              style: VayaTypography.tabularStyle(
+                textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: color ?? scheme.onSurface,
+                ),
               ),
             ),
           ),

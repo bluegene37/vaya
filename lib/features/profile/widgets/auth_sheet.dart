@@ -2,6 +2,8 @@
 // import 'package:flutter/material.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+// Gene - Dec, 25, 2026: link privacy policy and terms info in auth sheet
+import 'package:vaya/core/config/app_env.dart';
 // Gene - Dec, 23, 2026: sanitize auth errors, handle email confirm, and add reset flow
 import 'package:vaya/core/utils/error_mapper.dart';
 // Gene - Dec, 8, 2026: import VayaLogoMark for auth sheet header
@@ -41,7 +43,14 @@ class _AuthSheetState extends ConsumerState<AuthSheet> {
   }
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+    // Gene - Dec, 25, 2026: announce client validation failures to screen readers
+    if (!_formKey.currentState!.validate()) {
+      setState(() {
+        _error = 'Please fix the highlighted fields before continuing.';
+        _infoMessage = null;
+      });
+      return;
+    }
     setState(() {
       _loading = true;
       _error = null;
@@ -147,6 +156,12 @@ class _AuthSheetState extends ConsumerState<AuthSheet> {
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                   ),
+                  // Gene - Dec, 25, 2026: add explicit close button for keyboard and switch users
+                  IconButton(
+                    tooltip: 'Close sign in sheet',
+                    onPressed: _loading ? null : () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
                 ],
               ),
               const SizedBox(height: 12),
@@ -189,19 +204,29 @@ class _AuthSheetState extends ConsumerState<AuthSheet> {
                   controller: _nameCtrl,
                   autofocus: true,
                   textInputAction: TextInputAction.next,
+                  maxLength: 80,
                   autofillHints: const [AutofillHints.name],
-                  decoration: const InputDecoration(labelText: 'Display Name'),
-                  validator: (v) =>
-                      v == null || v.trim().isEmpty ? 'Required' : null,
+                  decoration: const InputDecoration(
+                    labelText: 'Display Name',
+                    counterText: '',
+                  ),
+                  validator: (v) {
+                    final trimmed = v?.trim() ?? '';
+                    if (trimmed.isEmpty) return 'Required';
+                    if (trimmed.length > 80) return 'Max 80 characters';
+                    return null;
+                  },
                 ),
                 const SizedBox(height: 10),
                 TextFormField(
                   controller: _handleCtrl,
                   textInputAction: TextInputAction.next,
+                  maxLength: 24,
                   autofillHints: const [AutofillHints.username],
                   decoration: const InputDecoration(
                     labelText: 'Username',
                     prefixText: '@',
+                    counterText: '',
                   ),
                   validator: (v) {
                     final trimmed = v?.trim() ?? '';
@@ -292,10 +317,152 @@ class _AuthSheetState extends ConsumerState<AuthSheet> {
                       : 'New driver? Create an Account',
                 ),
               ),
+              const SizedBox(height: 6),
+              Text(
+                'By continuing, you agree to the Vaya Privacy Policy (${AppEnv.privacyPolicyUrl}) and Terms (${AppEnv.termsUrl}). You can delete your account anytime in Profile.',
+                textAlign: TextAlign.center,
+                style: Theme.of(context)
+                    .textTheme
+                    .bodySmall
+                    ?.copyWith(color: scheme.onSurfaceVariant),
+              ),
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+// Gene - Dec, 25, 2026: modal dialog to finish Supabase password recovery links on mobile and web
+class PasswordRecoveryDialog extends StatefulWidget {
+  const PasswordRecoveryDialog({
+    super.key,
+    required this.onUpdatePassword,
+  });
+
+  final Future<void> Function(String newPassword) onUpdatePassword;
+
+  @override
+  State<PasswordRecoveryDialog> createState() => _PasswordRecoveryDialogState();
+}
+
+class _PasswordRecoveryDialogState extends State<PasswordRecoveryDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _passCtrl = TextEditingController();
+  final _confirmCtrl = TextEditingController();
+  bool _obscure = true;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _passCtrl.dispose();
+    _confirmCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) {
+      setState(() => _error = 'Enter matching passwords with at least 8 characters.');
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget.onUpdatePassword(_passCtrl.text);
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (e) {
+      if (mounted) setState(() => _error = ErrorMapper.friendlyMessage(e));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return AlertDialog(
+      title: const Text('Set New Password'),
+      content: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_error != null) ...[
+                Semantics(
+                  container: true,
+                  liveRegion: true,
+                  child: Card(
+                    color: scheme.errorContainer,
+                    child: Padding(
+                      padding: const EdgeInsets.all(10),
+                      child: Text(
+                        _error!,
+                        style: TextStyle(color: scheme.onErrorContainer),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+              TextFormField(
+                controller: _passCtrl,
+                autofocus: true,
+                obscureText: _obscure,
+                textInputAction: TextInputAction.next,
+                autofillHints: const [AutofillHints.newPassword],
+                decoration: InputDecoration(
+                  labelText: 'New Password',
+                  suffixIcon: IconButton(
+                    tooltip: _obscure ? 'Show password' : 'Hide password',
+                    onPressed: () => setState(() => _obscure = !_obscure),
+                    icon: Icon(
+                      _obscure
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                    ),
+                  ),
+                ),
+                validator: (v) =>
+                    v == null || v.length < 8 ? 'Min 8 characters' : null,
+              ),
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: _confirmCtrl,
+                obscureText: _obscure,
+                textInputAction: TextInputAction.done,
+                onFieldSubmitted: (_) => _submit(),
+                decoration: const InputDecoration(
+                  labelText: 'Confirm Password',
+                ),
+                validator: (v) =>
+                    v != _passCtrl.text ? 'Passwords do not match' : null,
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _saving ? null : _submit,
+          child: _saving
+              ? const SizedBox(
+                  height: 16,
+                  width: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('Update Password'),
+        ),
+      ],
     );
   }
 }

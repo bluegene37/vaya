@@ -108,29 +108,75 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
     } catch (_) {}
   }
 
+  // Gene - Dec, 25, 2026: enforce 20-photo cap, catch permission errors, and sync photo removals
+  static const int _maxDrivePhotos = 20;
+
   Future<void> _addPhoto(DriveRecord drive, ImageSource source) async {
-    final path = await ref.read(mediaServiceProvider).pickAndPersistImage(
-          source: source,
-          folder: 'drives',
+    final totalExisting =
+        {...drive.photoPaths.map(p.basename), ...drive.photoUrls.map((u) => p.basename(Uri.tryParse(u)?.path ?? u))}.length;
+    if (totalExisting >= _maxDrivePhotos) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('You can attach up to 20 photos per drive.'),
+          ),
         );
-    if (path == null) return;
-    await ref.read(driveRepositoryProvider).updateMetadata(
-          drive,
-          title: drive.title,
-          notes: drive.notes,
-          visibility: drive.visibility,
-          photoPaths: [...drive.photoPaths, path],
+      }
+      return;
+    }
+    try {
+      final path = await ref.read(mediaServiceProvider).pickAndPersistImage(
+            source: source,
+            folder: 'drives',
+          );
+      if (path == null) return;
+      await ref.read(driveRepositoryProvider).updateMetadata(
+            drive,
+            title: drive.title,
+            notes: drive.notes,
+            visibility: drive.visibility,
+            photoPaths: [...drive.photoPaths, path],
+          );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(ErrorMapper.friendlyMessage(e))),
         );
+      }
+    }
   }
 
   Future<void> _removeLocalPhoto(DriveRecord drive, String path) async {
-    final next = drive.photoPaths.where((p) => p != path).toList();
+    final removedName = p.basename(path);
+    final nextPaths = drive.photoPaths.where((item) => item != path).toList();
+    final nextUrls = drive.photoUrls.where((u) {
+      final name = p.basename(Uri.tryParse(u)?.path ?? u);
+      return name != removedName;
+    }).toList();
     await ref.read(driveRepositoryProvider).updateMetadata(
           drive,
           title: drive.title,
           notes: drive.notes,
           visibility: drive.visibility,
-          photoPaths: next,
+          photoPaths: nextPaths,
+          photoUrls: nextUrls,
+        );
+    await MediaService.deleteLocalFile(path);
+  }
+
+  Future<void> _removeRemotePhoto(DriveRecord drive, String url) async {
+    final removedName = p.basename(Uri.tryParse(url)?.path ?? url);
+    final nextUrls = drive.photoUrls.where((u) => u != url).toList();
+    final nextPaths = drive.photoPaths
+        .where((item) => p.basename(item) != removedName)
+        .toList();
+    await ref.read(driveRepositoryProvider).updateMetadata(
+          drive,
+          title: drive.title,
+          notes: drive.notes,
+          visibility: drive.visibility,
+          photoPaths: nextPaths,
+          photoUrls: nextUrls,
         );
   }
 
@@ -152,26 +198,36 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
           children: [
             InteractiveViewer(
               child: filePath != null
-                  ? Image.file(File(filePath), fit: BoxFit.contain)
-                  // : Image.network(imageUrl!, fit: BoxFit.contain),
+                  ? Image.file(
+                      File(filePath),
+                      fit: BoxFit.contain,
+                      semanticLabel: 'Full-screen drive photo',
+                    )
                   : (resolvedRemote != null
                       ? Image.network(
                           resolvedRemote.url,
                           headers: resolvedRemote.headers,
                           fit: BoxFit.contain,
-                          errorBuilder: (_, _, _) => const Center(
-                            child: Icon(
-                              Icons.broken_image_outlined,
-                              color: Colors.white70,
-                              size: 48,
+                          semanticLabel: 'Full-screen synced drive photo',
+                          errorBuilder: (_, _, _) => Center(
+                            child: Semantics(
+                              label: 'Could not load photo',
+                              child: const Icon(
+                                Icons.broken_image_outlined,
+                                color: Colors.white70,
+                                size: 48,
+                              ),
                             ),
                           ),
                         )
-                      : const Center(
-                          child: Icon(
-                            Icons.lock_outline_rounded,
-                            color: Colors.white70,
-                            size: 48,
+                      : Center(
+                          child: Semantics(
+                            label: 'Sign in required to view private photo',
+                            child: const Icon(
+                              Icons.lock_outline_rounded,
+                              color: Colors.white70,
+                              size: 48,
+                            ),
                           ),
                         )),
             ),
@@ -190,7 +246,16 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
     );
   }
 
-  Future<void> _exportGpx(DriveRecord drive) async {
+  Rect _shareOrigin(BuildContext originContext) {
+    final box = originContext.findRenderObject() as RenderBox?;
+    if (box != null && box.hasSize) {
+      return box.localToGlobal(Offset.zero) & box.size;
+    }
+    return const Rect.fromLTWH(0, 0, 1, 1);
+  }
+
+  Future<void> _exportGpx(DriveRecord drive, BuildContext originContext) async {
+    final shareOrigin = _shareOrigin(originContext);
     setState(() => _exportingGpx = true);
     try {
       final rawPoints =
@@ -210,6 +275,7 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
         ShareParams(
           files: [XFile(file.path, mimeType: 'application/gpx+xml')],
           text: '${drive.title} — Vaya GPX Telemetry',
+          sharePositionOrigin: shareOrigin,
         ),
       );
     } catch (e) {
@@ -247,15 +313,23 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
                 children: [
                   TextField(
                     controller: titleCtrl,
+                    maxLength: 120,
                     textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(labelText: 'Title'),
+                    decoration: const InputDecoration(
+                      labelText: 'Title',
+                      counterText: '',
+                    ),
                   ),
                   const SizedBox(height: 10),
                   TextField(
                     controller: notesCtrl,
                     maxLines: 3,
+                    maxLength: 2000,
                     textInputAction: TextInputAction.done,
-                    decoration: const InputDecoration(labelText: 'Notes'),
+                    decoration: const InputDecoration(
+                      labelText: 'Notes',
+                      counterText: '',
+                    ),
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<DriveMode>(
@@ -377,11 +451,29 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
     final garage = ref.watch(garageVehiclesProvider).value ?? const [];
 
     return driveAsync.when(
-      loading: () =>
-          const Scaffold(body: Center(child: CircularProgressIndicator())),
+      loading: () => Scaffold(
+        body: Center(
+          child: Semantics(
+            label: 'Loading drive details',
+            child: const CircularProgressIndicator(),
+          ),
+        ),
+      ),
       error: (err, _) => Scaffold(
         appBar: AppBar(),
-        body: Center(child: Text('Error: $err')),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Semantics(
+              container: true,
+              liveRegion: true,
+              child: Text(
+                ErrorMapper.friendlyMessage(err),
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ),
+        ),
       ),
       data: (drive) {
         if (drive == null) {
@@ -422,17 +514,20 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
                 onPressed: () => context.push('/drives/${drive.id}/share'),
                 icon: const Icon(Icons.ios_share_rounded),
               ),
-              PopupMenuButton<String>(
-                onSelected: (value) {
-                  if (value == 'gpx') _exportGpx(drive);
-                  if (value == 'edit') _editMetadata(drive, garage);
-                  if (value == 'delete') _deleteDrive(drive);
-                },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'gpx', child: Text('Export GPX')),
-                  PopupMenuItem(value: 'edit', child: Text('Edit Details')),
-                  PopupMenuItem(value: 'delete', child: Text('Delete Drive')),
-                ],
+              Builder(
+                builder: (menuCtx) => PopupMenuButton<String>(
+                  tooltip: 'Drive options',
+                  onSelected: (value) {
+                    if (value == 'gpx') _exportGpx(drive, menuCtx);
+                    if (value == 'edit') _editMetadata(drive, garage);
+                    if (value == 'delete') _deleteDrive(drive);
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'gpx', child: Text('Export GPX')),
+                    PopupMenuItem(value: 'edit', child: Text('Edit Details')),
+                    PopupMenuItem(value: 'delete', child: Text('Delete Drive')),
+                  ],
+                ),
               ),
             ],
           ),
@@ -450,97 +545,105 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
                     height: 244,
                     child: Stack(
                       children: [
-                        FlutterMap(
-                          mapController: _mapController,
-                          options: MapOptions(
-                            initialCenter: points.isNotEmpty
-                                ? points.first
-                                : const LatLng(34.2368, -118.1765),
-                            initialZoom: 13.5,
-                            initialCameraFit: hasBounds
-                                ? CameraFit.bounds(
-                                    bounds: LatLngBounds.fromPoints(points),
-                                    padding: const EdgeInsets.all(36),
-                                    maxZoom: 16.0,
-                                  )
-                                : null,
-                          ),
-                          children: [
-                            // Gene - Dec, 6, 2026: use pure OpenStreetMap tile layer
-                            /*
-                            TileLayer(
-                              urlTemplate: settings.mapTileStyle.urlTemplate,
-                              subdomains: settings.mapTileStyle.subdomains,
-                              userAgentPackageName: 'com.vaya.vaya',
-                              tileProvider: tileProvider,
-                            ),
-                            */
-                            VayaMapTileLayer(
-                              style: settings.mapTileStyle,
-                              tileProvider: tileProvider,
-                            ),
-                            if (polylines.isNotEmpty)
-                              PolylineLayer(polylines: polylines),
-                            if (samples.isNotEmpty)
-                              MarkerLayer(
-                                markers: [
-                                  Marker(
-                                    point: LatLng(samples.first.lat, samples.first.lng),
-                                    width: 18,
-                                    height: 18,
-                                    child: _MapPin(color: VayaColors.success),
-                                  ),
-                                  Marker(
-                                    point: LatLng(samples.last.lat, samples.last.lng),
-                                    width: 18,
-                                    height: 18,
-                                    // Gene - Dec, 6, 2026: switch end marker from orange to electricEmerald
-                                    // child: _MapPin(color: VayaColors.racingOrange),
-                                    child: _MapPin(color: VayaColors.electricEmerald),
-                                  ),
-                                  if (peakSample != null)
-                                    Marker(
-                                      point: LatLng(peakSample.lat, peakSample.lng),
-                                      width: 26,
-                                      height: 26,
-                                      child: Container(
-                                        decoration: BoxDecoration(
-                                          color: VayaColors.speedPeak,
-                                          shape: BoxShape.circle,
-                                          border: Border.all(
-                                            color: Colors.white,
-                                            width: 2,
-                                          ),
-                                        ),
-                                        child: const Icon(
-                                          Icons.bolt_rounded,
-                                          size: 14,
-                                          color: Colors.white,
-                                        ),
-                                      ),
-                                    ),
-                                  if (scrubSample != null)
-                                    Marker(
-                                      point:
-                                          LatLng(scrubSample.lat, scrubSample.lng),
-                                      width: 22,
-                                      height: 22,
-                                      child: Container(
-                                        decoration: BoxDecoration(
-                                          // Gene - Dec, 6, 2026: replace telemetryCyan with electricCobalt
-                                          // color: VayaColors.telemetryCyan,
-                                          color: VayaColors.electricCobalt,
-                                          shape: BoxShape.circle,
-                                          border: Border.all(
-                                            color: Colors.white,
-                                            width: 3,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                ],
+                        Semantics(
+                          label:
+                              'Route replay map for ${drive.title}, ${UnitsFormatter.formatDistance(drive.distanceMeters, unit)}',
+                          child: ExcludeSemantics(
+                            child: FlutterMap(
+                              mapController: _mapController,
+                              options: MapOptions(
+                                initialCenter: points.isNotEmpty
+                                    ? points.first
+                                    : const LatLng(34.2368, -118.1765),
+                                initialZoom: 13.5,
+                                initialCameraFit: hasBounds
+                                    ? CameraFit.bounds(
+                                        bounds: LatLngBounds.fromPoints(points),
+                                        padding: const EdgeInsets.all(36),
+                                        maxZoom: 16.0,
+                                      )
+                                    : null,
                               ),
-                          ],
+                              children: [
+                                VayaMapTileLayer(
+                                  style: settings.mapTileStyle,
+                                  tileProvider: tileProvider,
+                                ),
+                                if (polylines.isNotEmpty)
+                                  PolylineLayer(polylines: polylines),
+                                if (samples.isNotEmpty)
+                                  MarkerLayer(
+                                    markers: [
+                                      Marker(
+                                        point: LatLng(
+                                          samples.first.lat,
+                                          samples.first.lng,
+                                        ),
+                                        width: 18,
+                                        height: 18,
+                                        child: _MapPin(
+                                          color: VayaColors.success,
+                                        ),
+                                      ),
+                                      Marker(
+                                        point: LatLng(
+                                          samples.last.lat,
+                                          samples.last.lng,
+                                        ),
+                                        width: 18,
+                                        height: 18,
+                                        child: _MapPin(
+                                          color: VayaColors.electricEmerald,
+                                        ),
+                                      ),
+                                      if (peakSample != null)
+                                        Marker(
+                                          point: LatLng(
+                                            peakSample.lat,
+                                            peakSample.lng,
+                                          ),
+                                          width: 26,
+                                          height: 26,
+                                          child: Container(
+                                            decoration: BoxDecoration(
+                                              color: VayaColors.speedPeak,
+                                              shape: BoxShape.circle,
+                                              border: Border.all(
+                                                color: Colors.white,
+                                                width: 2,
+                                              ),
+                                            ),
+                                            child: const Icon(
+                                              Icons.bolt_rounded,
+                                              size: 14,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                        ),
+                                      if (scrubSample != null)
+                                        Marker(
+                                          point: LatLng(
+                                            scrubSample.lat,
+                                            scrubSample.lng,
+                                          ),
+                                          width: 22,
+                                          height: 22,
+                                          child: Container(
+                                            decoration: BoxDecoration(
+                                              color: VayaColors.electricCobalt,
+                                              shape: BoxShape.circle,
+                                              border: Border.all(
+                                                color: Colors.white,
+                                                width: 3,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                              ],
+                            ),
+                          ),
                         ),
                         if (hasBounds)
                           Positioned(
@@ -743,7 +846,8 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
                 unit: unit,
               ),
               const SizedBox(height: 14),
-              SpeedZonesBar(samples: samples),
+              // Gene - Dec, 25, 2026: pass active unit to SpeedZonesBar and support removing synced remote photos
+              SpeedZonesBar(samples: samples, unit: unit),
               const SizedBox(height: 14),
               TelemetryChart(
                 samples: samples,
@@ -758,14 +862,19 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
                 onAddCamera: () => _addPhoto(drive, ImageSource.camera),
                 onAddGallery: () => _addPhoto(drive, ImageSource.gallery),
                 onRemoveLocal: (path) => _removeLocalPhoto(drive, path),
+                onRemoveRemote: (url) => _removeRemotePhoto(drive, url),
                 onPreviewFile: (path) => _previewPhoto(filePath: path),
                 onPreviewUrl: (url) => _previewPhoto(imageUrl: url),
               ),
               const SizedBox(height: 14),
-              OutlinedButton.icon(
-                onPressed: _exportingGpx ? null : () => _exportGpx(drive),
-                icon: const Icon(Icons.download_rounded),
-                label: Text(_exportingGpx ? 'Exporting...' : 'Export GPX File'),
+              Builder(
+                builder: (btnCtx) => OutlinedButton.icon(
+                  onPressed:
+                      _exportingGpx ? null : () => _exportGpx(drive, btnCtx),
+                  icon: const Icon(Icons.download_rounded),
+                  label:
+                      Text(_exportingGpx ? 'Exporting...' : 'Export GPX File'),
+                ),
               ),
               const SizedBox(height: 24),
             ],
@@ -948,44 +1057,81 @@ class _DriveAnalyticsSection extends ConsumerWidget {
             for (final split in analytics.splits.take(10))
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Row(
-                  children: [
-                    SizedBox(
-                      width: 54,
-                      child: Text(
-                        '$splitUnit ${split.splitNumber}',
-                        style: textTheme.labelMedium?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                    Expanded(
-                      child: Text(
-                        '${UnitsFormatter.formatSpeed(split.avgSpeedMps, unit)} avg',
-                        style: VayaTypography.tabularStyle(textTheme.bodySmall),
-                      ),
-                    ),
-                    Expanded(
-                      child: Text(
-                        '${UnitsFormatter.formatSpeed(split.maxSpeedMps, unit)} max',
-                        style: VayaTypography.tabularStyle(
-                          textTheme.bodySmall?.copyWith(
-                            // color: VayaColors.speedPeak,
-                            color: semantic.peak,
+                child: isLargeText
+                    ? Wrap(
+                        spacing: 12,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            '$splitUnit ${split.splitNumber}',
+                            style: textTheme.labelMedium?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
-                        ),
+                          Text(
+                            '${UnitsFormatter.formatSpeed(split.avgSpeedMps, unit)} avg',
+                            style:
+                                VayaTypography.tabularStyle(textTheme.bodySmall),
+                          ),
+                          Text(
+                            '${UnitsFormatter.formatSpeed(split.maxSpeedMps, unit)} max',
+                            style: VayaTypography.tabularStyle(
+                              textTheme.bodySmall?.copyWith(
+                                color: semantic.peak,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            '${split.elevationDeltaM >= 0 ? '+' : ''}${UnitsFormatter.formatAltitude(split.elevationDeltaM, unit)}',
+                            style: VayaTypography.tabularStyle(
+                              textTheme.labelSmall?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    : Row(
+                        children: [
+                          SizedBox(
+                            width: 54,
+                            child: Text(
+                              '$splitUnit ${split.splitNumber}',
+                              style: textTheme.labelMedium?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: Text(
+                              '${UnitsFormatter.formatSpeed(split.avgSpeedMps, unit)} avg',
+                              style: VayaTypography.tabularStyle(
+                                textTheme.bodySmall,
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: Text(
+                              '${UnitsFormatter.formatSpeed(split.maxSpeedMps, unit)} max',
+                              style: VayaTypography.tabularStyle(
+                                textTheme.bodySmall?.copyWith(
+                                  color: semantic.peak,
+                                ),
+                              ),
+                            ),
+                          ),
+                          Text(
+                            '${split.elevationDeltaM >= 0 ? '+' : ''}${UnitsFormatter.formatAltitude(split.elevationDeltaM, unit)}',
+                            style: VayaTypography.tabularStyle(
+                              textTheme.labelSmall?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
-                    Text(
-                      '${split.elevationDeltaM >= 0 ? '+' : ''}${UnitsFormatter.formatAltitude(split.elevationDeltaM, unit)}',
-                      style: VayaTypography.tabularStyle(
-                        textTheme.labelSmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
               ),
           ],
         ],
@@ -1080,6 +1226,7 @@ class _DrivePhotosSection extends ConsumerWidget {
     required this.onAddCamera,
     required this.onAddGallery,
     required this.onRemoveLocal,
+    required this.onRemoveRemote,
     required this.onPreviewFile,
     required this.onPreviewUrl,
   });
@@ -1088,6 +1235,7 @@ class _DrivePhotosSection extends ConsumerWidget {
   final VoidCallback onAddCamera;
   final VoidCallback onAddGallery;
   final ValueChanged<String> onRemoveLocal;
+  final ValueChanged<String> onRemoveRemote;
   final ValueChanged<String> onPreviewFile;
   final ValueChanged<String> onPreviewUrl;
 
@@ -1174,6 +1322,7 @@ class _DrivePhotosSection extends ConsumerWidget {
                           Semantics(
                             button: true,
                             label: 'Preview drive photo',
+                            excludeSemantics: true,
                             child: InkWell(
                               borderRadius: BorderRadius.circular(12),
                               onTap: () => onPreviewFile(path),
@@ -1220,33 +1369,63 @@ class _DrivePhotosSection extends ConsumerWidget {
                   for (final entry in remoteEntries)
                     Padding(
                       padding: const EdgeInsets.only(right: 10),
-                      child: Semantics(
-                        button: true,
-                        label: 'Preview synced drive photo',
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(12),
-                          onTap: () => onPreviewUrl(entry.$1),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(12),
-                            child: Image.network(
-                              entry.$2.url,
-                              headers: entry.$2.headers,
-                              width: 96,
-                              height: 96,
-                              fit: BoxFit.cover,
-                              semanticLabel: 'Synced drive photo',
-                              errorBuilder: (_, _, _) => Container(
-                                width: 96,
-                                height: 96,
-                                color: scheme.surfaceContainerHighest,
-                                child: Icon(
-                                  Icons.broken_image_outlined,
-                                  color: scheme.onSurfaceVariant,
+                      child: Stack(
+                        children: [
+                          Semantics(
+                            button: true,
+                            label: 'Preview synced drive photo',
+                            excludeSemantics: true,
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(12),
+                              onTap: () => onPreviewUrl(entry.$1),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(12),
+                                child: Image.network(
+                                  entry.$2.url,
+                                  headers: entry.$2.headers,
+                                  width: 96,
+                                  height: 96,
+                                  fit: BoxFit.cover,
+                                  semanticLabel: 'Synced drive photo',
+                                  errorBuilder: (_, _, _) => Container(
+                                    width: 96,
+                                    height: 96,
+                                    color: scheme.surfaceContainerHighest,
+                                    child: Icon(
+                                      Icons.broken_image_outlined,
+                                      color: scheme.onSurfaceVariant,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
+                          Positioned(
+                            top: -4,
+                            right: -4,
+                            child: IconButton(
+                              tooltip: 'Remove synced photo',
+                              constraints: const BoxConstraints(
+                                minWidth: 48,
+                                minHeight: 48,
+                              ),
+                              onPressed: () => onRemoveRemote(entry.$1),
+                              icon: Container(
+                                width: 24,
+                                height: 24,
+                                decoration: const BoxDecoration(
+                                  color: Colors.black87,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(
+                                  Icons.close_rounded,
+                                  size: 14,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                 ],

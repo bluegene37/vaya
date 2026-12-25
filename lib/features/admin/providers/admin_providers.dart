@@ -2,6 +2,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+// Gene - Dec, 25, 2026: add redirectTo on password reset, recovery state, server KPIs, and pagination
+import 'package:vaya/core/config/app_env.dart';
 import 'package:vaya/data/remote/supabase_client_provider.dart';
 import 'package:vaya/domain/models/enums.dart';
 
@@ -125,35 +127,105 @@ class AdminDriveItem {
 }
 
 @immutable
+class AdminExactTotals {
+  const AdminExactTotals({
+    required this.totalDrivers,
+    required this.totalVehicles,
+    required this.totalCars,
+    required this.totalMotorcycles,
+    required this.totalDrives,
+    required this.publicDrives,
+    required this.totalDistanceMeters,
+    required this.peakSpeedMps,
+  });
+
+  final int totalDrivers;
+  final int totalVehicles;
+  final int totalCars;
+  final int totalMotorcycles;
+  final int totalDrives;
+  final int publicDrives;
+  final double totalDistanceMeters;
+  final double peakSpeedMps;
+
+  factory AdminExactTotals.fromJson(Map<String, dynamic> json) {
+    return AdminExactTotals(
+      totalDrivers: (json['total_drivers'] as num?)?.toInt() ?? 0,
+      totalVehicles: (json['total_vehicles'] as num?)?.toInt() ?? 0,
+      totalCars: (json['total_cars'] as num?)?.toInt() ?? 0,
+      totalMotorcycles: (json['total_motorcycles'] as num?)?.toInt() ?? 0,
+      totalDrives: (json['total_drives'] as num?)?.toInt() ?? 0,
+      publicDrives: (json['public_drives'] as num?)?.toInt() ?? 0,
+      totalDistanceMeters: (json['total_distance_m'] as num?)?.toDouble() ?? 0,
+      peakSpeedMps: (json['peak_speed_mps'] as num?)?.toDouble() ?? 0,
+    );
+  }
+}
+
+@immutable
 class AdminOverviewData {
   const AdminOverviewData({
     this.drivers = const [],
     this.vehicles = const [],
     this.drives = const [],
+    this.exactTotals,
+    this.hasMoreDrivers = false,
+    this.hasMoreVehicles = false,
+    this.hasMoreDrives = false,
   });
 
   final List<AdminDriverItem> drivers;
   final List<AdminVehicleItem> vehicles;
   final List<AdminDriveItem> drives;
+  final AdminExactTotals? exactTotals;
+  final bool hasMoreDrivers;
+  final bool hasMoreVehicles;
+  final bool hasMoreDrives;
 
-  int get totalDrivers => drivers.length;
-  int get totalVehicles => vehicles.length;
-  int get totalCars => vehicles.where((v) => v.type == VehicleType.car).length;
+  int get totalDrivers => exactTotals?.totalDrivers ?? drivers.length;
+  int get totalVehicles => exactTotals?.totalVehicles ?? vehicles.length;
+  int get totalCars =>
+      exactTotals?.totalCars ??
+      vehicles.where((v) => v.type == VehicleType.car).length;
   int get totalMotorcycles =>
+      exactTotals?.totalMotorcycles ??
       vehicles.where((v) => v.type == VehicleType.motorcycle).length;
-  int get totalDrives => drives.length;
+  int get totalDrives => exactTotals?.totalDrives ?? drives.length;
   int get publicDrivesCount =>
+      exactTotals?.publicDrives ??
       drives.where((d) => d.visibility == DriveVisibility.public).length;
 
   double get totalDistanceMeters =>
+      exactTotals?.totalDistanceMeters ??
       drives.fold(0.0, (sum, d) => sum + d.distanceMeters);
 
   double get peakSpeedMps {
+    if (exactTotals != null) return exactTotals!.peakSpeedMps;
     var maxSpeed = 0.0;
     for (final d in drives) {
       if (d.maxSpeedMps > maxSpeed) maxSpeed = d.maxSpeedMps;
     }
     return maxSpeed;
+  }
+
+  AdminOverviewData copyWith({
+    List<AdminDriverItem>? drivers,
+    List<AdminVehicleItem>? vehicles,
+    List<AdminDriveItem>? drives,
+    AdminExactTotals? exactTotals,
+    bool? hasMoreDrivers,
+    bool? hasMoreVehicles,
+    bool? hasMoreDrives,
+  }) {
+    return AdminOverviewData(
+      drivers: drivers ?? this.drivers,
+      vehicles: vehicles ?? this.vehicles,
+      drives: drives ?? this.drives,
+      exactTotals: exactTotals ?? this.exactTotals,
+      hasMoreDrivers: hasMoreDrivers ?? this.hasMoreDrivers,
+      hasMoreVehicles: hasMoreVehicles ?? this.hasMoreVehicles,
+      hasMoreDrives: hasMoreDrives ?? this.hasMoreDrives,
+    );
   }
 }
 
@@ -204,6 +276,8 @@ final adminOverviewLoaderProvider = Provider<AdminOverviewLoader>(
   (ref) => _defaultLoadAdminOverview,
 );
 
+const int _adminPageSize = 50;
+
 Future<AdminOverviewData> _defaultLoadAdminOverview(
   SupabaseClient client,
   User user,
@@ -217,12 +291,28 @@ Future<AdminOverviewData> _defaultLoadAdminOverview(
     throw const AdminAccessDeniedException();
   }
 
+  AdminExactTotals? exactTotals;
+  try {
+    final rpcData = await client.rpc('admin_dashboard_summary');
+    if (rpcData is List && rpcData.isNotEmpty && rpcData.first is Map) {
+      exactTotals = AdminExactTotals.fromJson(
+        Map<String, dynamic>.from(rpcData.first as Map),
+      );
+    } else if (rpcData is Map) {
+      exactTotals = AdminExactTotals.fromJson(
+        Map<String, dynamic>.from(rpcData),
+      );
+    }
+  } catch (_) {
+    // Fall back to loaded page totals if migration 0004 is not applied yet.
+  }
+
   final results = await Future.wait<List<dynamic>>([
     client
         .from('profiles')
         .select('id, username, display_name, preferred_unit, created_at')
         .order('created_at', ascending: false)
-        .limit(200),
+        .range(0, _adminPageSize),
     client
         .from('vehicles')
         .select(
@@ -230,7 +320,7 @@ Future<AdminOverviewData> _defaultLoadAdminOverview(
         )
         .isFilter('deleted_at', null)
         .order('created_at', ascending: false)
-        .limit(200),
+        .range(0, _adminPageSize),
     client
         .from('drives')
         .select(
@@ -238,28 +328,44 @@ Future<AdminOverviewData> _defaultLoadAdminOverview(
         )
         .isFilter('deleted_at', null)
         .order('started_at', ascending: false)
-        .limit(200),
+        .range(0, _adminPageSize),
   ]);
 
-  final drivers = results[0]
+  final rawDrivers = results[0]
       .whereType<Map<String, dynamic>>()
       .map(AdminDriverItem.fromJson)
       .toList();
-  final vehicles = results[1]
+  final rawVehicles = results[1]
       .whereType<Map<String, dynamic>>()
       .map(AdminVehicleItem.fromJson)
       .toList();
-  final drives = results[2]
+  final rawDrives = results[2]
       .whereType<Map<String, dynamic>>()
       .map(AdminDriveItem.fromJson)
       .toList();
 
   return AdminOverviewData(
-    drivers: drivers,
-    vehicles: vehicles,
-    drives: drives,
+    drivers: rawDrivers.take(_adminPageSize).toList(),
+    vehicles: rawVehicles.take(_adminPageSize).toList(),
+    drives: rawDrives.take(_adminPageSize).toList(),
+    exactTotals: exactTotals,
+    hasMoreDrivers: rawDrivers.length > _adminPageSize,
+    hasMoreVehicles: rawVehicles.length > _adminPageSize,
+    hasMoreDrives: rawDrives.length > _adminPageSize,
   );
 }
+
+class AdminPasswordRecoveryNotifier extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void setPending(bool value) => state = value;
+}
+
+final adminPasswordRecoveryPendingProvider =
+    NotifierProvider<AdminPasswordRecoveryNotifier, bool>(
+  AdminPasswordRecoveryNotifier.new,
+);
 
 class AdminSessionNotifier extends Notifier<User?> {
   StreamSubscription<AuthState>? _sub;
@@ -271,6 +377,9 @@ class AdminSessionNotifier extends Notifier<User?> {
     if (client == null) return null;
 
     _sub = client.auth.onAuthStateChange.listen((event) {
+      if (event.event == AuthChangeEvent.passwordRecovery) {
+        ref.read(adminPasswordRecoveryPendingProvider.notifier).setPending(true);
+      }
       state = event.session?.user;
     });
     ref.onDispose(() => _sub?.cancel());
@@ -297,7 +406,18 @@ class AdminSessionNotifier extends Notifier<User?> {
     if (client == null) {
       throw StateError('Supabase is not configured in this build.');
     }
-    await client.auth.resetPasswordForEmail(email.trim());
+    await client.auth.resetPasswordForEmail(
+      email.trim(),
+      redirectTo: AppEnv.effectiveAuthRedirectUrl,
+    );
+  }
+
+  Future<void> updatePassword(String newPassword) async {
+    final client = ref.read(supabaseClientProvider);
+    if (client == null) {
+      throw StateError('Supabase is not configured in this build.');
+    }
+    await client.auth.updateUser(UserAttributes(password: newPassword));
   }
 
   Future<void> signOut() async {
@@ -348,6 +468,79 @@ class AdminDashboardNotifier extends AsyncNotifier<AdminOverviewData> {
     final loader = ref.read(adminOverviewLoaderProvider);
     state = const AsyncLoading();
     state = await AsyncValue.guard(() => loader(client, user));
+  }
+
+  // Gene - Dec, 25, 2026: support incremental pagination for drivers, vehicles, and drives
+  Future<void> loadMoreDrivers() async {
+    final current = state.value;
+    final client = ref.read(supabaseClientProvider);
+    if (current == null || client == null || !current.hasMoreDrivers) return;
+    final offset = current.drivers.length;
+    final raw = await client
+        .from('profiles')
+        .select('id, username, display_name, preferred_unit, created_at')
+        .order('created_at', ascending: false)
+        .range(offset, offset + _adminPageSize);
+    final next = (raw as List<dynamic>)
+        .whereType<Map<String, dynamic>>()
+        .map(AdminDriverItem.fromJson)
+        .toList();
+    state = AsyncData(
+      current.copyWith(
+        drivers: [...current.drivers, ...next.take(_adminPageSize)],
+        hasMoreDrivers: next.length > _adminPageSize,
+      ),
+    );
+  }
+
+  Future<void> loadMoreVehicles() async {
+    final current = state.value;
+    final client = ref.read(supabaseClientProvider);
+    if (current == null || client == null || !current.hasMoreVehicles) return;
+    final offset = current.vehicles.length;
+    final raw = await client
+        .from('vehicles')
+        .select(
+          'id, user_id, type, nickname, make, model, year, engine_spec, horsepower, is_primary, deleted_at',
+        )
+        .isFilter('deleted_at', null)
+        .order('created_at', ascending: false)
+        .range(offset, offset + _adminPageSize);
+    final next = (raw as List<dynamic>)
+        .whereType<Map<String, dynamic>>()
+        .map(AdminVehicleItem.fromJson)
+        .toList();
+    state = AsyncData(
+      current.copyWith(
+        vehicles: [...current.vehicles, ...next.take(_adminPageSize)],
+        hasMoreVehicles: next.length > _adminPageSize,
+      ),
+    );
+  }
+
+  Future<void> loadMoreDrives() async {
+    final current = state.value;
+    final client = ref.read(supabaseClientProvider);
+    if (current == null || client == null || !current.hasMoreDrives) return;
+    final offset = current.drives.length;
+    final raw = await client
+        .from('drives')
+        .select(
+          'id, user_id, title, mode, visibility, started_at, distance_m, duration_sec, max_speed_mps, avg_speed_mps, deleted_at',
+        )
+        .isFilter('deleted_at', null)
+        .order('started_at', ascending: false)
+        .range(offset, offset + _adminPageSize);
+    final next = (raw as List<dynamic>)
+        .whereType<Map<String, dynamic>>()
+        .map(AdminDriveItem.fromJson)
+        .toList();
+    state = AsyncData(
+      current.copyWith(
+        drives: [...current.drives, ...next.take(_adminPageSize)],
+        hasMoreDrives: next.length > _adminPageSize,
+      ),
+    );
   }
 
   /*

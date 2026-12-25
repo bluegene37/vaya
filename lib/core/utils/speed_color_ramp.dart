@@ -5,17 +5,38 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:vaya/core/theme/vaya_theme.dart';
 import 'package:vaya/domain/models/drive.dart';
+// Gene - Dec, 25, 2026: support imperial band labels and light-safe semantic band colors
+import 'package:vaya/domain/models/enums.dart';
 
 enum SpeedBand {
-  cruise('Cruise', '< 50 km/h', VayaColors.speedCruise),
-  brisk('Brisk', '50-90 km/h', VayaColors.speedBrisk),
-  spirited('Spirited', '90-130 km/h', VayaColors.speedSpirited),
-  peak('Peak', '130+ km/h', VayaColors.speedPeak);
+  cruise('Cruise', '< 50 km/h', '< 31 mph', VayaColors.speedCruise),
+  brisk('Brisk', '50-90 km/h', '31-56 mph', VayaColors.speedBrisk),
+  spirited('Spirited', '90-130 km/h', '56-81 mph', VayaColors.speedSpirited),
+  peak('Peak', '130+ km/h', '81+ mph', VayaColors.speedPeak);
 
-  const SpeedBand(this.label, this.rangeLabel, this.color);
+  const SpeedBand(
+    this.label,
+    this.rangeLabel,
+    this.imperialRangeLabel,
+    this.color,
+  );
   final String label;
   final String rangeLabel;
+  final String imperialRangeLabel;
   final Color color;
+
+  String rangeLabelFor(UnitSystem unit) =>
+      unit == UnitSystem.metric ? rangeLabel : imperialRangeLabel;
+
+  Color displayColor(Brightness brightness) {
+    if (brightness == Brightness.dark) return color;
+    return switch (this) {
+      SpeedBand.cruise => VayaSemanticColors.light.cobalt,
+      SpeedBand.brisk => VayaSemanticColors.light.emerald,
+      SpeedBand.spirited => VayaSemanticColors.light.warning,
+      SpeedBand.peak => VayaSemanticColors.light.peak,
+    };
+  }
 }
 
 abstract final class SpeedColorRamp {
@@ -27,7 +48,11 @@ abstract final class SpeedColorRamp {
     return SpeedBand.peak;
   }
 
-  static Color colorForSpeed(double speedMps) => bandForSpeed(speedMps).color;
+  static Color colorForSpeed(
+    double speedMps, {
+    Brightness brightness = Brightness.dark,
+  }) =>
+      bandForSpeed(speedMps).displayColor(brightness);
 
   /// Groups consecutive samples with the same speed band into minimal
   /// polylines so flutter_map renders long routes smoothly at 60fps.

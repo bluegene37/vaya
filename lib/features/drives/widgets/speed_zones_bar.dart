@@ -6,21 +6,36 @@ import 'package:vaya/core/utils/speed_color_ramp.dart';
 // Gene - Dec, 6, 2026: wrap speed zones in raised neumorphic card and inset bar
 import 'package:vaya/core/widgets/neu_surface.dart';
 import 'package:vaya/domain/models/drive.dart';
+// Gene - Dec, 25, 2026: format speed zone legends in metric or imperial and use light-safe contrast
+import 'package:vaya/domain/models/enums.dart';
 
 class SpeedZonesBar extends StatelessWidget {
-  const SpeedZonesBar({super.key, required this.samples});
+  const SpeedZonesBar({
+    super.key,
+    required this.samples,
+    this.unit = UnitSystem.metric,
+  });
 
   final List<TelemetrySample> samples;
+  final UnitSystem unit;
 
   @override
   Widget build(BuildContext context) {
     final pct = SpeedColorRamp.computeZonePercentages(samples);
     final scheme = Theme.of(context).colorScheme;
+    final brightness = Theme.of(context).brightness;
     final textTheme = Theme.of(context).textTheme;
 
     final summary = SpeedBand.values
-        .map((b) => '${b.label} ${b.rangeLabel} ${((pct[b] ?? 0) * 100).round()}%')
+        .map(
+          (b) =>
+              '${b.label} ${b.rangeLabelFor(unit)} ${((pct[b] ?? 0) * 100).round()}%',
+        )
         .join(', ');
+    final activeBands = [
+      for (final band in SpeedBand.values)
+        if ((pct[band] ?? 0) > 0) band,
+    ];
 
     // Gene - Dec, 23, 2026: include speed range labels and single summary for screen readers
     return Semantics(
@@ -51,13 +66,25 @@ class SpeedZonesBar extends StatelessWidget {
                   height: 10,
                   child: Row(
                     children: [
-                      for (final band in SpeedBand.values)
-                        if ((pct[band] ?? 0) > 0)
-                          Expanded(
-                            flex:
-                                ((pct[band] ?? 0) * 1000).round().clamp(1, 1000),
-                            child: Container(color: band.color),
+                      for (var i = 0; i < activeBands.length; i++)
+                        Expanded(
+                          flex: ((pct[activeBands[i]] ?? 0) * 1000)
+                              .round()
+                              .clamp(1, 1000),
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: activeBands[i].displayColor(brightness),
+                              border: i < activeBands.length - 1
+                                  ? Border(
+                                      right: BorderSide(
+                                        color: scheme.surface,
+                                        width: 1.5,
+                                      ),
+                                    )
+                                  : null,
+                            ),
                           ),
+                        ),
                       if (samples.isEmpty)
                         Expanded(
                           child: Container(color: scheme.surfaceContainerHighest),
@@ -80,14 +107,14 @@ class SpeedZonesBar extends StatelessWidget {
                         width: 10,
                         height: 10,
                         decoration: BoxDecoration(
-                          color: band.color,
+                          color: band.displayColor(brightness),
                           borderRadius: BorderRadius.circular(3),
                         ),
                       ),
                       const SizedBox(width: 6),
                       Flexible(
                         child: Text(
-                          '${band.label} (${band.rangeLabel}) ${((pct[band] ?? 0) * 100).round()}%',
+                          '${band.label} (${band.rangeLabelFor(unit)}) ${((pct[band] ?? 0) * 100).round()}%',
                           style: VayaTypography.tabularStyle(
                             textTheme.labelSmall?.copyWith(
                               color: scheme.onSurfaceVariant,

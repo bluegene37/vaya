@@ -1,11 +1,29 @@
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+// Gene - Dec, 25, 2026: support auth deep-link redirects, password recovery, sign-out data wipe, and account deletion
+import 'package:vaya/core/config/app_env.dart';
 import 'package:vaya/core/providers/database_provider.dart';
+import 'package:vaya/core/providers/settings_providers.dart';
 import 'package:vaya/data/local/app_database.dart';
 import 'package:vaya/data/remote/supabase_client_provider.dart';
+import 'package:vaya/data/remote/supabase_sync_service.dart';
+import 'package:vaya/data/services/media_service.dart';
 import 'package:vaya/domain/models/driver_profile.dart';
 import 'package:vaya/domain/models/enums.dart';
+
+class PasswordRecoveryNotifier extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void setPending(bool value) => state = value;
+}
+
+final passwordRecoveryPendingProvider =
+    NotifierProvider<PasswordRecoveryNotifier, bool>(
+  PasswordRecoveryNotifier.new,
+);
 
 class ActiveUserIdNotifier extends Notifier<String> {
   StreamSubscription<AuthState>? _sub;
@@ -21,6 +39,9 @@ class ActiveUserIdNotifier extends Notifier<String> {
     _sub?.cancel();
     if (supabase != null) {
       _sub = supabase.auth.onAuthStateChange.listen((event) {
+        if (event.event == AuthChangeEvent.passwordRecovery) {
+          ref.read(passwordRecoveryPendingProvider.notifier).setPending(true);
+        }
         final nextId = event.session?.user.id ?? DriverProfile.guestId;
         if (state != nextId) {
           state = nextId;
@@ -94,10 +115,14 @@ class AuthRepository {
   AuthRepository({
     required this._db,
     required this._supabase,
+    this._prefs,
   });
 
   final AppDatabase _db;
   final SupabaseClient? _supabase;
+  final SharedPreferences? _prefs;
+
+  static const _kLastSyncedPrefix = 'vaya_last_synced_';
 
   bool get isSupabaseAvailable => _supabase != null;
 
@@ -162,6 +187,7 @@ class AuthRepository {
     final res = await client.auth.signUp(
       email: email.trim(),
       password: password,
+      emailRedirectTo: AppEnv.effectiveAuthRedirectUrl,
       data: {
         'display_name': displayName.trim(),
         'username': username.trim(),
@@ -186,11 +212,60 @@ class AuthRepository {
     if (client == null) {
       throw StateError('Supabase is not configured in this build.');
     }
-    await client.auth.resetPasswordForEmail(email.trim());
+    await client.auth.resetPasswordForEmail(
+      email.trim(),
+      redirectTo: AppEnv.effectiveAuthRedirectUrl,
+    );
   }
 
+  // Gene - Dec, 25, 2026: complete password recovery and clear local user cache on sign-out or deletion
+  Future<void> updatePassword(String newPassword) async {
+    final client = _supabase;
+    if (client == null) {
+      throw StateError('Supabase is not configured in this build.');
+    }
+    await client.auth.updateUser(UserAttributes(password: newPassword));
+  }
+
+  /*
   Future<void> signOut() async {
     await _supabase?.auth.signOut();
+  }
+  */
+  Future<void> signOut({String? userId}) async {
+    final activeId = userId ?? _supabase?.auth.currentUser?.id;
+    await _supabase?.auth.signOut();
+    if (activeId != null && activeId != DriverProfile.guestId) {
+      await _wipeLocalUserCache(activeId);
+    }
+  }
+
+  Future<void> deleteAccount() async {
+    final client = _supabase;
+    final userId = client?.auth.currentUser?.id;
+    if (client == null || userId == null) {
+      throw StateError('Sign in to a cloud account before deleting it.');
+    }
+    try {
+      await SupabaseSyncService(client).deleteUserStorageFolder(userId);
+    } catch (_) {
+      // Proceed with account deletion even if storage folders are already empty.
+    }
+    await client.rpc('delete_own_account');
+    try {
+      await client.auth.signOut();
+    } catch (_) {
+      // Session is already invalidated once auth.users row is deleted.
+    }
+    await _wipeLocalUserCache(userId);
+  }
+
+  Future<void> _wipeLocalUserCache(String userId) async {
+    final mediaPaths = await _db.profileDao.clearLocalUserData(userId);
+    for (final path in mediaPaths) {
+      await MediaService.deleteLocalFile(path);
+    }
+    await _prefs?.remove('$_kLastSyncedPrefix$userId');
   }
 
   Future<void> updateProfile({
@@ -276,5 +351,6 @@ final authRepositoryProvider = Provider<AuthRepository>((ref) {
   return AuthRepository(
     db: ref.watch(appDatabaseProvider),
     supabase: ref.watch(supabaseClientProvider),
+    prefs: ref.watch(sharedPreferencesProvider),
   );
 });

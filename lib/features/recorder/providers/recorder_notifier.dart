@@ -176,8 +176,13 @@ final locationTrackerFactoryProvider = Provider<LocationTrackerFactory>((ref) {
 });
 
 class RecorderNotifier extends Notifier<RecorderState> {
+  // Gene - Dec, 25, 2026: cap live UI polyline buffer to avoid O(N^2) list copies on multi-hour drives
+  static const int _maxLiveDisplayPoints = 600;
+
   final GpsNoiseFilter _filter = GpsNoiseFilter();
   final List<RoutePointData> _pendingFlush = [];
+  final List<RoutePointData> _allPoints = [];
+  final List<TelemetrySample> _allSamples = [];
 
   StreamSubscription<RoutePointData>? _locationSub;
   StreamSubscription<DrivingTelemetryEvent>? _drivingSub;
@@ -230,9 +235,10 @@ class RecorderNotifier extends Notifier<RecorderState> {
   }
 
   // Gene - Dec, 20, 2026: fetch current location and open OS settings through tracelet
+  // Gene - Dec, 25, 2026: dispose temporary tracker instances so broadcast controllers never leak
   Future<bool> fetchCurrentLocation({bool requestPermission = false}) async {
+    final tracker = ref.read(locationTrackerFactoryProvider)(false);
     try {
-      final tracker = ref.read(locationTrackerFactoryProvider)(false);
       final pos = await tracker.getCurrentPosition(
         requestPermission: requestPermission,
       );
@@ -246,15 +252,27 @@ class RecorderNotifier extends Notifier<RecorderState> {
       return true;
     } catch (_) {
       return false;
+    } finally {
+      unawaited(tracker.dispose());
     }
   }
 
   Future<void> openLocationSettings() async {
-    await ref.read(locationTrackerFactoryProvider)(false).openLocationSettings();
+    final tracker = ref.read(locationTrackerFactoryProvider)(false);
+    try {
+      await tracker.openLocationSettings();
+    } finally {
+      unawaited(tracker.dispose());
+    }
   }
 
   Future<void> openAppSettings() async {
-    await ref.read(locationTrackerFactoryProvider)(false).openAppSettings();
+    final tracker = ref.read(locationTrackerFactoryProvider)(false);
+    try {
+      await tracker.openAppSettings();
+    } finally {
+      unawaited(tracker.dispose());
+    }
   }
 
   void setDriveMode(DriveMode mode) {
@@ -267,6 +285,8 @@ class RecorderNotifier extends Notifier<RecorderState> {
     try {
       _filter.reset();
       _pendingFlush.clear();
+      _allPoints.clear();
+      _allSamples.clear();
       _elevationAnchor = null;
       _seqCounter = 0;
 
@@ -412,12 +432,14 @@ class RecorderNotifier extends Notifier<RecorderState> {
       }
     }
 
-    final nextMaxAlt = state.livePoints.isEmpty
+    final nextMaxAlt = _allPoints.isEmpty
         ? point.altitudeM
         : math.max(state.maxAltitudeM, point.altitudeM);
     final nextAvg =
         state.movingSec > 0 ? nextDistance / state.movingSec : state.avgSpeedMps;
 
+    // Gene - Dec, 25, 2026: append into internal buffers and thin UI polyline beyond 600 fixes
+    /*
     final nextPoints = [...state.livePoints, point];
     final nextSample = TelemetrySample(
       lat: point.lat,
@@ -428,6 +450,19 @@ class RecorderNotifier extends Notifier<RecorderState> {
       elapsedSec: state.elapsedSec,
     );
     final nextSamples = [...state.liveSamples, nextSample];
+    */
+    final nextSample = TelemetrySample(
+      lat: point.lat,
+      lng: point.lng,
+      speedMps: result.smoothedSpeedMps,
+      altitudeM: point.altitudeM,
+      distanceFromStartM: nextDistance,
+      elapsedSec: state.elapsedSec,
+    );
+    _allPoints.add(point);
+    _allSamples.add(nextSample);
+    final nextPoints = _sampleForLiveDisplay(_allPoints);
+    final nextSamples = _sampleForLiveDisplay(_allSamples);
     _pendingFlush.add(point);
 
     final speedLimitKmh = ref.read(appSettingsProvider).speedAlertKmh;
@@ -548,6 +583,24 @@ class RecorderNotifier extends Notifier<RecorderState> {
     }
   }
 
+  List<T> _sampleForLiveDisplay<T>(List<T> source) {
+    if (source.length <= _maxLiveDisplayPoints) {
+      return List<T>.unmodifiable(source);
+    }
+    final step = (source.length - 1) / (_maxLiveDisplayPoints - 1);
+    final thinned = <T>[];
+    var lastIdx = -1;
+    for (var i = 0; i < _maxLiveDisplayPoints; i++) {
+      final idx = i == _maxLiveDisplayPoints - 1
+          ? source.length - 1
+          : (i * step).round();
+      if (idx == lastIdx) continue;
+      lastIdx = idx;
+      thinned.add(source[idx]);
+    }
+    return List<T>.unmodifiable(thinned);
+  }
+
   Future<DriveRecord> finishAndSave({
     required String title,
     String? notes,
@@ -561,50 +614,70 @@ class RecorderNotifier extends Notifier<RecorderState> {
       throw StateError('No active drive to save.');
     }
 
-    _cleanupStreams();
-    await _setWakelock(false);
-
+    // Gene - Dec, 25, 2026: keep paused state and buffered points intact if finalizeDrive fails
     final repo = ref.read(driveRepositoryProvider);
+    List<RoutePointData> batch = const [];
     if (_pendingFlush.isNotEmpty) {
-      final batch = List<RoutePointData>.from(_pendingFlush);
+      batch = List<RoutePointData>.from(_pendingFlush);
       _pendingFlush.clear();
-      await repo.flushRoutePoints(driveId, batch);
     }
 
-    final endedAt = DateTime.now().toUtc();
-    final saved = await repo.finalizeDrive(
-      driveId: driveId,
-      vehicleId: vehicleId ?? state.selectedVehicleId,
-      title: title,
-      notes: notes,
-      mode: state.driveMode,
-      visibility: visibility,
-      startedAt: startedAt,
-      endedAt: endedAt,
-      distanceM: state.distanceM,
-      durationSec: state.elapsedSec,
-      movingDurationSec: state.movingSec,
-      maxSpeedMps: state.maxSpeedMps,
-      avgSpeedMps: state.avgSpeedMps,
-      elevationGainM: state.elevationGainM,
-      maxAltitudeM: state.maxAltitudeM,
-      points: state.livePoints,
-      photoPaths: photoPaths,
-    );
+    try {
+      if (batch.isNotEmpty) {
+        await repo.flushRoutePoints(driveId, batch);
+      }
 
-    unawaited(ref.read(syncStatusProvider.notifier).syncNow());
+      final endedAt = DateTime.now().toUtc();
+      final pointsForSave =
+          _allPoints.isNotEmpty ? List<RoutePointData>.from(_allPoints) : state.livePoints;
+      final saved = await repo.finalizeDrive(
+        driveId: driveId,
+        vehicleId: vehicleId ?? state.selectedVehicleId,
+        title: title,
+        notes: notes,
+        mode: state.driveMode,
+        visibility: visibility,
+        startedAt: startedAt,
+        endedAt: endedAt,
+        distanceM: state.distanceM,
+        durationSec: state.elapsedSec,
+        movingDurationSec: state.movingSec,
+        maxSpeedMps: state.maxSpeedMps,
+        avgSpeedMps: state.avgSpeedMps,
+        elevationGainM: state.elevationGainM,
+        maxAltitudeM: state.maxAltitudeM,
+        points: pointsForSave,
+        photoPaths: photoPaths,
+      );
 
-    state = RecorderState(
-      selectedVehicleId: state.selectedVehicleId,
-      driveMode: state.driveMode,
-    );
-    return saved;
+      _cleanupStreams();
+      _allPoints.clear();
+      _allSamples.clear();
+      await _setWakelock(false);
+      unawaited(ref.read(syncStatusProvider.notifier).syncNow());
+
+      state = RecorderState(
+        selectedVehicleId: state.selectedVehicleId,
+        driveMode: state.driveMode,
+      );
+      return saved;
+    } catch (_) {
+      if (batch.isNotEmpty) {
+        _pendingFlush.insertAll(0, batch);
+      }
+      if (state.status == RecorderStatus.recording) {
+        state = state.copyWith(status: RecorderStatus.paused);
+      }
+      rethrow;
+    }
   }
 
   Future<void> discardActive() async {
     final driveId = state.activeDriveId;
     _cleanupStreams();
     _pendingFlush.clear();
+    _allPoints.clear();
+    _allSamples.clear();
     await _setWakelock(false);
 
     if (driveId != null) {
@@ -664,6 +737,8 @@ class RecorderNotifier extends Notifier<RecorderState> {
       points: points,
     );
 
+    // Gene - Dec, 25, 2026: sync recovered drives when signed in
+    unawaited(ref.read(syncStatusProvider.notifier).syncNow());
     state = state.copyWith(clearRecoverableDrive: true);
     return saved;
   }

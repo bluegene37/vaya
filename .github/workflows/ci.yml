@@ -19,6 +19,12 @@ jobs:
           channel: stable
           cache: true
 
+      # Gene - Dec, 25, 2026: install Java 17 so CI can verify Android R8 release compilation
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
       - name: Install dependencies
         run: flutter pub get
 
@@ -32,3 +38,9 @@ jobs:
         env:
           ALLOW_UNCONFIGURED_SUPABASE: '1'
         run: bash scripts/vercel_build.sh
+
+      # Gene - Dec, 25, 2026: catch R8/ProGuard release regressions in CI
+      - name: Build Android release APK (R8 check)
+        env:
+          VAYA_ALLOW_DEBUG_SIGNING: '1'
+        run: flutter build apk --release

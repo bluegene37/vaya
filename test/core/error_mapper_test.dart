@@ -2,8 +2,11 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+// Gene - Dec, 25, 2026: test MediaServiceException, check constraint 23514, and AppLogger PII scrubbing
+import 'package:vaya/core/utils/app_logger.dart';
 import 'package:vaya/core/utils/error_mapper.dart';
 import 'package:vaya/data/services/location_tracker_service.dart';
+import 'package:vaya/data/services/media_service.dart';
 
 void main() {
   group('ErrorMapper.friendlyMessage', () {
@@ -91,6 +94,47 @@ void main() {
         ErrorMapper.friendlyMessage(Exception('internal secret sql text')),
         'Something went wrong. Please try again.',
       );
+    });
+
+    test('maps MediaServiceException and Postgres 23514 check violations', () {
+      expect(
+        ErrorMapper.friendlyMessage(
+          const MediaServiceException('Camera access is denied.'),
+        ),
+        'Camera access is denied.',
+      );
+      expect(
+        ErrorMapper.friendlyMessage(
+          const PostgrestException(
+            message: 'violates check constraint drives_text_len_chk',
+            code: '23514',
+          ),
+        ),
+        contains('allowed length or range'),
+      );
+    });
+
+    test('AppLogger scrubs emails and tokens before forwarding to error sink', () async {
+      final captured = <Map<String, Object?>>[];
+      AppLogger.resetSessionCounters();
+      AppLogger.registerErrorSink((payload) async => captured.add(payload));
+      addTearDown(() {
+        AppLogger.registerErrorSink(null);
+        AppLogger.resetSessionCounters();
+      });
+
+      AppLogger.error(
+        'Auth',
+        'Failed for driver@example.com with Bearer secret.jwt.token',
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      expect(captured.length, 1);
+      final msg = captured.single['message'] as String;
+      expect(msg, isNot(contains('driver@example.com')));
+      expect(msg, isNot(contains('secret.jwt.token')));
+      expect(msg, contains('[redacted-email]'));
+      expect(msg, contains('Bearer [redacted]'));
     });
   });
 }
