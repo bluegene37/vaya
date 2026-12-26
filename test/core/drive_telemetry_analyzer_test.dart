@@ -124,4 +124,78 @@ void main() {
     );
     expect(analytics.sharpCornerCount, greaterThanOrEqualTo(1));
   });
+
+  // Gene - Dec, 26, 2026: verify extended motorsport benchmarks, braking distance, lean/G peaks, and event pins
+  test('computes 100-200 km/h, 60-130 mph, 1/8 mile, braking distance, lean/G peaks, and event pins', () {
+    final baseMs = DateTime.utc(2026, 12, 26, 9, 0).millisecondsSinceEpoch;
+    final points = <RoutePointData>[];
+    var lat = 34.0;
+
+    // 0 -> 60 m/s (~216 km/h, ~134 mph) over 20s (3 m/s^2), then hard brake 60 -> 0 over 6s.
+    for (var i = 0; i <= 20; i++) {
+      final speed = i * 3.0;
+      lat += (speed * 1.0) / 111132.92;
+      points.add(
+        RoutePointData(
+          seq: i,
+          lat: lat,
+          lng: -118.0,
+          speedMps: speed,
+          altitudeM: 200.0,
+          headingDeg: 0.0,
+          accuracyM: 3.5,
+          recordedAtMs: baseMs + i * 1000,
+          latG: i == 10 ? -0.92 : (i == 15 ? 1.15 : 0.05),
+          lonG: i > 0 ? 0.31 : 0.0,
+          leanDeg: i == 10 ? -41.5 : (i == 15 ? 46.2 : 0.0),
+        ),
+      );
+    }
+    for (var i = 21; i <= 26; i++) {
+      final speed = (60.0 - (i - 20) * 10.0).clamp(0.0, 60.0);
+      lat += (speed * 1.0) / 111132.92;
+      points.add(
+        RoutePointData(
+          seq: i,
+          lat: lat,
+          lng: -118.0,
+          speedMps: speed,
+          altitudeM: 200.0,
+          headingDeg: 0.0,
+          accuracyM: 3.5,
+          recordedAtMs: baseMs + i * 1000,
+          latG: 0.0,
+          lonG: -1.02,
+          leanDeg: 0.0,
+        ),
+      );
+    }
+
+    final analytics = DriveTelemetryAnalyzer.analyze(
+      rawPoints: points,
+      fallbackSamples: const [],
+      unit: UnitSystem.metric,
+    );
+
+    expect(analytics.eighthMile, isNotNull);
+    expect(analytics.hundredToTwoHundredKmh, isNotNull);
+    expect(analytics.hundredToTwoHundredKmh!.durationSec, inInclusiveRange(8.0, 10.5));
+    expect(analytics.sixtyToOneThirtyMph, isNotNull);
+    expect(analytics.brakingHundredToZero, isNotNull);
+    expect(analytics.brakingHundredToZero!.distanceMeters, greaterThan(15.0));
+    expect(analytics.brakingSixtyToZero, isNotNull);
+    expect(analytics.maxLateralG, closeTo(1.15, 0.05));
+    expect(analytics.maxCombinedG, greaterThanOrEqualTo(1.15));
+    expect(analytics.maxLeftLeanDeg, closeTo(41.5, 0.1));
+    expect(analytics.maxRightLeanDeg, closeTo(46.2, 0.1));
+    expect(analytics.events, isNotEmpty);
+    expect(
+      analytics.events.any((e) => e.kind == TelemetryEventKind.peakSpeed),
+      isTrue,
+    );
+    expect(
+      analytics.events.any((e) => e.kind == TelemetryEventKind.hardestBrake),
+      isTrue,
+    );
+  });
 }

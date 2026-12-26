@@ -14,4 +14,9 @@ class RoutePoints extends Table {
   RealColumn get headingDeg => real()();
   RealColumn get accuracyM => real()();
   IntColumn get recordedAtMs => integer()();
+  // Gene - Dec, 26, 2026: store optional IMU G-force, lean angle, and lap number per route point
+  RealColumn get latG => real().nullable()();
+  RealColumn get lonG => real().nullable()();
+  RealColumn get leanDeg => real().nullable()();
+  IntColumn get lapIndex => integer().nullable()();
 }

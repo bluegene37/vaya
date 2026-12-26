@@ -397,5 +397,121 @@ void main() {
       expect(gpx.contains('\x08'), isFalse);
       expect(gpx.contains('\x0B'), isFalse);
     });
+
+    // Gene - Dec, 26, 2026: verify GPX 1.1 import round-trip, implied speed fallback, and XML error handling
+    test('importGpxToDrive round-trips exported GPX with speed extensions', () {
+      final now = DateTime.utc(2026, 12, 26, 8, 0, 0);
+      final drive = DriveRecord(
+        id: 'd_orig',
+        userId: 'u1',
+        title: 'Angeles Loop',
+        notes: 'Clean pavement',
+        mode: DriveMode.twisties,
+        visibility: DriveVisibility.private,
+        startedAt: now,
+        distanceMeters: 400,
+        durationSec: 20,
+        movingDurationSec: 20,
+        maxSpeedMps: 25,
+        avgSpeedMps: 20,
+        elevationGainM: 15,
+        maxAltitudeM: 520,
+        createdAt: now,
+        updatedAt: now,
+      );
+      final rawPoints = [
+        RoutePointData(
+          seq: 0,
+          lat: 34.2368,
+          lng: -118.1765,
+          speedMps: 18.0,
+          altitudeM: 500,
+          headingDeg: 45,
+          accuracyM: 4,
+          recordedAtMs: now.millisecondsSinceEpoch,
+        ),
+        RoutePointData(
+          seq: 1,
+          lat: 34.2386,
+          lng: -118.1765,
+          speedMps: 22.0,
+          altitudeM: 510,
+          headingDeg: 45,
+          accuracyM: 4,
+          recordedAtMs: now.millisecondsSinceEpoch + 10000,
+        ),
+        RoutePointData(
+          seq: 2,
+          lat: 34.2404,
+          lng: -118.1765,
+          speedMps: 25.0,
+          altitudeM: 520,
+          headingDeg: 45,
+          accuracyM: 4,
+          recordedAtMs: now.millisecondsSinceEpoch + 20000,
+        ),
+      ];
+
+      final gpx = GeoMath.exportDriveToGpx(drive, rawPoints);
+      final imported = GeoMath.importGpxToDrive(
+        gpx,
+        userId: 'guest_local',
+        driveId: 'd_imported',
+      );
+
+      expect(imported.drive.id, 'd_imported');
+      expect(imported.drive.title, 'Angeles Loop');
+      expect(imported.drive.notes, 'Clean pavement');
+      expect(imported.rawPoints.length, 3);
+      expect(imported.drive.maxSpeedMps, closeTo(25.0, 0.1));
+      expect(imported.drive.distanceMeters, greaterThan(350));
+      expect(imported.drive.elevationGainM, closeTo(20.0, 0.5));
+      expect(imported.drive.encodedPolyline, isNotEmpty);
+    });
+
+    test('importGpxToDrive computes implied speed when extension is absent and rejects invalid XML', () {
+      const bareGpx = '''
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1">
+  <trk>
+    <name>Bare Track</name>
+    <trkseg>
+      <trkpt lat="34.0000" lon="-118.0000">
+        <ele>100</ele>
+        <time>2026-12-26T08:00:00Z</time>
+      </trkpt>
+      <trkpt lat="34.0010" lon="-118.0000">
+        <ele>105</ele>
+        <time>2026-12-26T08:00:05Z</time>
+      </trkpt>
+      <trkpt lat="34.0020" lon="-118.0000">
+        <ele>112</ele>
+        <time>2026-12-26T08:00:10Z</time>
+      </trkpt>
+    </trkseg>
+  </trk>
+</gpx>
+''';
+      final imported = GeoMath.importGpxToDrive(
+        bareGpx,
+        userId: 'guest_local',
+      );
+      expect(imported.drive.title, 'Bare Track');
+      expect(imported.rawPoints.length, 3);
+      // ~111 m per 5 s -> ~22.2 m/s implied speed
+      expect(imported.drive.maxSpeedMps, closeTo(22.2, 2.0));
+
+      expect(
+        () => GeoMath.importGpxToDrive('<not valid', userId: 'guest_local'),
+        throwsA(isA<FormatException>()),
+      );
+      expect(
+        () => GeoMath.importGpxToDrive(
+          '<gpx><trk><trkseg><trkpt lat="34.0" lon="-118.0"/></trkseg></trk></gpx>',
+          userId: 'guest_local',
+        ),
+        throwsA(isA<FormatException>()),
+      );
+    });
   });
 }

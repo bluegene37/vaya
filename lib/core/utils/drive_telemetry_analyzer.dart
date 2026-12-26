@@ -1,8 +1,58 @@
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:vaya/core/utils/geo_math.dart';
+// Gene - Dec, 26, 2026: attach lap analysis and units formatting to DriveAnalytics
+import 'package:vaya/core/utils/lap_timer_engine.dart';
+import 'package:vaya/core/utils/units_formatter.dart';
 import 'package:vaya/domain/models/drive.dart';
 import 'package:vaya/domain/models/enums.dart';
+
+// Gene - Dec, 26, 2026: braking benchmark and clickable replay event pin models
+@immutable
+class BrakingMetric {
+  const BrakingMetric({
+    required this.label,
+    required this.distanceMeters,
+    required this.durationSec,
+    required this.startElapsedSec,
+    required this.endElapsedSec,
+  });
+
+  final String label;
+  final double distanceMeters;
+  final double durationSec;
+  final double startElapsedSec;
+  final double endElapsedSec;
+}
+
+enum TelemetryEventKind {
+  peakSpeed,
+  hardestBrake,
+  hardestLaunch,
+  sharpestApex,
+  bestSprintStart,
+}
+
+@immutable
+class TelemetryEventPin {
+  const TelemetryEventPin({
+    required this.kind,
+    required this.label,
+    required this.valueLabel,
+    required this.sampleIndex,
+    required this.lat,
+    required this.lng,
+    required this.elapsedSec,
+  });
+
+  final TelemetryEventKind kind;
+  final String label;
+  final String valueLabel;
+  final int sampleIndex;
+  final double lat;
+  final double lng;
+  final double elapsedSec;
+}
 
 @immutable
 class SprintMetric {
@@ -38,6 +88,8 @@ class DistanceSplit {
   final double elevationDeltaM;
 }
 
+// Gene - Dec, 26, 2026: extend DriveAnalytics with rolling sprints, braking, lean/G peaks, laps, and event pins
+/*
 @immutable
 class DriveAnalytics {
   const DriveAnalytics({
@@ -89,15 +141,562 @@ class _PointNode {
   final double cumDistM;
   final bool hasHeading;
 }
+*/
+@immutable
+class DriveAnalytics {
+  const DriveAnalytics({
+    this.zeroToHundredKmh,
+    this.zeroToSixtyMph,
+    this.hundredToTwoHundredKmh,
+    this.sixtyToOneThirtyMph,
+    this.eighthMile,
+    this.quarterMile,
+    this.brakingHundredToZero,
+    this.brakingSixtyToZero,
+    this.maxAccelG = 0,
+    this.maxBrakingG = 0,
+    this.maxLateralG = 0,
+    this.maxCombinedG = 0,
+    this.maxLeftLeanDeg = 0,
+    this.maxRightLeanDeg = 0,
+    this.harshAccelCount = 0,
+    this.harshBrakeCount = 0,
+    this.sharpCornerCount = 0,
+    this.smoothnessScore = 100,
+    this.splits = const [],
+    this.laps = const [],
+    this.bestLap,
+    this.theoreticalBestLapSec,
+    this.events = const [],
+  });
+
+  final SprintMetric? zeroToHundredKmh;
+  final SprintMetric? zeroToSixtyMph;
+  final SprintMetric? hundredToTwoHundredKmh;
+  final SprintMetric? sixtyToOneThirtyMph;
+  final SprintMetric? eighthMile;
+  final SprintMetric? quarterMile;
+  final BrakingMetric? brakingHundredToZero;
+  final BrakingMetric? brakingSixtyToZero;
+  final double maxAccelG;
+  final double maxBrakingG;
+  final double maxLateralG;
+  final double maxCombinedG;
+  final double maxLeftLeanDeg;
+  final double maxRightLeanDeg;
+  final int harshAccelCount;
+  final int harshBrakeCount;
+  final int sharpCornerCount;
+  final int smoothnessScore;
+  final List<DistanceSplit> splits;
+  final List<LapSummary> laps;
+  final LapSummary? bestLap;
+  final double? theoreticalBestLapSec;
+  final List<TelemetryEventPin> events;
+
+  int get totalHarshEvents =>
+      harshAccelCount + harshBrakeCount + sharpCornerCount;
+
+  double get maxLeanDeg => math.max(maxLeftLeanDeg, maxRightLeanDeg);
+}
+
+class _PointNode {
+  const _PointNode({
+    required this.lat,
+    required this.lng,
+    required this.speedMps,
+    required this.altitudeM,
+    required this.headingDeg,
+    required this.tSec,
+    required this.cumDistM,
+    required this.hasHeading,
+    this.latG,
+    this.lonG,
+    this.leanDeg,
+  });
+
+  final double lat;
+  final double lng;
+  final double speedMps;
+  final double altitudeM;
+  final double headingDeg;
+  final double tSec;
+  final double cumDistM;
+  final bool hasHeading;
+  final double? latG;
+  final double? lonG;
+  final double? leanDeg;
+}
 
 // Gene - Dec, 20, 2026: compute launches, G-forces, smoothness, and splits from drive points
+// Gene - Dec, 26, 2026: add rolling sprints, 1/8 mile, braking distance, lateral/combined G, lean peaks, laps, and event pins
 abstract final class DriveTelemetryAnalyzer {
   static const double _gravity = 9.80665;
   static const double _launchThresholdMps = 1.5;
   static const double _hundredKmhMps = 100.0 / 3.6;
+  static const double _twoHundredKmhMps = 200.0 / 3.6;
   static const double _sixtyMphMps = 60.0 * 0.44704;
+  static const double _oneThirtyMphMps = 130.0 * 0.44704;
+  static const double _eighthMileM = 201.168;
   static const double _quarterMileM = 402.336;
 
+  static DriveAnalytics analyze({
+    required List<RoutePointData> rawPoints,
+    required List<TelemetrySample> fallbackSamples,
+    required UnitSystem unit,
+  }) {
+    final nodes = _buildNodes(rawPoints, fallbackSamples);
+    if (nodes.length < 2) return const DriveAnalytics();
+
+    final zeroToHundred = _findBestSpeedSprint(
+      nodes,
+      label: '0-100 km/h',
+      targetSpeedMps: _hundredKmhMps,
+    );
+    final zeroToSixty = _findBestSpeedSprint(
+      nodes,
+      label: '0-60 mph',
+      targetSpeedMps: _sixtyMphMps,
+    );
+    final hundredToTwoHundred = _findBestRollingSprint(
+      nodes,
+      label: '100-200 km/h',
+      startSpeedMps: _hundredKmhMps,
+      targetSpeedMps: _twoHundredKmhMps,
+    );
+    final sixtyToOneThirty = _findBestRollingSprint(
+      nodes,
+      label: '60-130 mph',
+      startSpeedMps: _sixtyMphMps,
+      targetSpeedMps: _oneThirtyMphMps,
+    );
+    final eighthMile = _findBestDistanceSprint(
+      nodes,
+      label: '1/8 Mile',
+      targetDistanceM: _eighthMileM,
+    );
+    final quarterMile = _findBestDistanceSprint(
+      nodes,
+      label: '1/4 Mile',
+      targetDistanceM: _quarterMileM,
+    );
+    final brakingHundred = _findBestBrakingRun(
+      nodes,
+      label: '100-0 km/h',
+      startSpeedMps: _hundredKmhMps,
+    );
+    final brakingSixty = _findBestBrakingRun(
+      nodes,
+      label: '60-0 mph',
+      startSpeedMps: _sixtyMphMps,
+    );
+
+    var maxAccelG = 0.0;
+    var maxBrakingG = 0.0;
+    var maxLateralG = 0.0;
+    var maxCombinedG = 0.0;
+    var maxLeftLeanDeg = 0.0;
+    var maxRightLeanDeg = 0.0;
+    var harshAccelCount = 0;
+    var harshBrakeCount = 0;
+    var sharpCornerCount = 0;
+    var lastAccelEventT = -999.0;
+    var lastBrakeEventT = -999.0;
+    var lastCornerEventT = -999.0;
+
+    var peakSpeedIdx = 0;
+    var peakSpeedVal = nodes.first.speedMps;
+    int? hardestBrakeIdx;
+    int? hardestLaunchIdx;
+    int? sharpestApexIdx;
+
+    for (var i = 0; i < nodes.length; i++) {
+      final curr = nodes[i];
+      if (curr.speedMps > peakSpeedVal) {
+        peakSpeedVal = curr.speedMps;
+        peakSpeedIdx = i;
+      }
+
+      // Track recorded IMU lean angle when present.
+      final recLean = curr.leanDeg;
+      if (recLean != null && recLean.isFinite) {
+        if (recLean < 0 && recLean.abs() > maxLeftLeanDeg) {
+          maxLeftLeanDeg = recLean.abs();
+        } else if (recLean > 0 && recLean > maxRightLeanDeg) {
+          maxRightLeanDeg = recLean;
+        }
+      }
+
+      if (i == 0) continue;
+      final prev = nodes[i - 1];
+      final dt = curr.tSec - prev.tSec;
+
+      double? lonG = curr.lonG;
+      if ((lonG == null || !lonG.isFinite) && dt >= 0.5 && dt <= 5.0) {
+        lonG = ((curr.speedMps - prev.speedMps) / dt) / _gravity;
+      }
+
+      if (lonG != null && lonG.isFinite && lonG.abs() <= 2.5) {
+        if (lonG > maxAccelG) {
+          maxAccelG = lonG;
+          hardestLaunchIdx = i;
+        }
+        if (lonG < 0 && lonG.abs() > maxBrakingG) {
+          maxBrakingG = lonG.abs();
+          hardestBrakeIdx = i;
+        }
+        if (lonG >= 0.35 && (curr.tSec - lastAccelEventT) >= 4.0) {
+          harshAccelCount++;
+          lastAccelEventT = curr.tSec;
+        } else if (lonG <= -0.40 && (curr.tSec - lastBrakeEventT) >= 4.0) {
+          harshBrakeCount++;
+          lastBrakeEventT = curr.tSec;
+        }
+      }
+
+      double? signedLatG = curr.latG;
+      if ((signedLatG == null || !signedLatG.isFinite) &&
+          curr.hasHeading &&
+          prev.hasHeading &&
+          dt >= 0.5 &&
+          dt <= 5.0 &&
+          curr.speedMps >= (25.0 / 3.6)) {
+        var dHeading = curr.headingDeg - prev.headingDeg;
+        if (dHeading > 180.0) dHeading -= 360.0;
+        if (dHeading < -180.0) dHeading += 360.0;
+        final yawRadPerSec = (dHeading * math.pi / 180.0) / dt;
+        signedLatG = (curr.speedMps * yawRadPerSec) / _gravity;
+      }
+
+      if (signedLatG != null && signedLatG.isFinite && signedLatG.abs() <= 2.5) {
+        final absLat = signedLatG.abs();
+        if (absLat > maxLateralG) {
+          maxLateralG = absLat;
+          sharpestApexIdx = i;
+        }
+        if (absLat >= 0.38 && (curr.tSec - lastCornerEventT) >= 4.0) {
+          sharpCornerCount++;
+          lastCornerEventT = curr.tSec;
+        }
+        if (recLean == null) {
+          final estLean = math.atan(absLat) * 180.0 / math.pi;
+          if (signedLatG < 0 && estLean > maxLeftLeanDeg) {
+            maxLeftLeanDeg = estLean;
+          } else if (signedLatG > 0 && estLean > maxRightLeanDeg) {
+            maxRightLeanDeg = estLean;
+          }
+        }
+      }
+
+      final combined = math.sqrt(
+        (lonG != null && lonG.isFinite ? lonG * lonG : 0.0) +
+            (signedLatG != null && signedLatG.isFinite
+                ? signedLatG * signedLatG
+                : 0.0),
+      );
+      if (combined <= 3.0 && combined > maxCombinedG) {
+        maxCombinedG = combined;
+      }
+    }
+
+    final totalDistanceKm = math.max(1.0, nodes.last.cumDistM / 1000.0);
+    final totalHarsh = harshAccelCount + harshBrakeCount + sharpCornerCount;
+    final penalty = (totalHarsh / totalDistanceKm) * 12.0;
+    final smoothnessScore = (100.0 - penalty).round().clamp(0, 100);
+
+    final splitLengthM = unit == UnitSystem.metric ? 1000.0 : 1609.344;
+    final splits = _computeSplits(nodes, splitLengthM);
+    final lapAnalysis = LapTimerEngine.analyzeSavedDrive(
+      rawPoints: rawPoints,
+      fallbackSamples: fallbackSamples,
+    );
+
+    final events = _buildEventPins(
+      nodes: nodes,
+      fallbackSamples: fallbackSamples,
+      unit: unit,
+      peakSpeedIdx: peakSpeedIdx,
+      hardestBrakeIdx: maxBrakingG >= 0.30 ? hardestBrakeIdx : null,
+      maxBrakingG: maxBrakingG,
+      hardestLaunchIdx: maxAccelG >= 0.28 ? hardestLaunchIdx : null,
+      maxAccelG: maxAccelG,
+      sharpestApexIdx: maxLateralG >= 0.35 ? sharpestApexIdx : null,
+      maxLateralG: maxLateralG,
+      bestSprint: unit == UnitSystem.metric ? zeroToHundred : zeroToSixty,
+    );
+
+    return DriveAnalytics(
+      zeroToHundredKmh: zeroToHundred,
+      zeroToSixtyMph: zeroToSixty,
+      hundredToTwoHundredKmh: hundredToTwoHundred,
+      sixtyToOneThirtyMph: sixtyToOneThirty,
+      eighthMile: eighthMile,
+      quarterMile: quarterMile,
+      brakingHundredToZero: brakingHundred,
+      brakingSixtyToZero: brakingSixty,
+      maxAccelG: maxAccelG,
+      maxBrakingG: maxBrakingG,
+      maxLateralG: maxLateralG,
+      maxCombinedG: maxCombinedG,
+      maxLeftLeanDeg: maxLeftLeanDeg,
+      maxRightLeanDeg: maxRightLeanDeg,
+      harshAccelCount: harshAccelCount,
+      harshBrakeCount: harshBrakeCount,
+      sharpCornerCount: sharpCornerCount,
+      smoothnessScore: smoothnessScore,
+      splits: splits,
+      laps: lapAnalysis.laps,
+      bestLap: lapAnalysis.bestLap,
+      theoreticalBestLapSec: lapAnalysis.theoreticalBestSec,
+      events: events,
+    );
+  }
+
+  static int _mapNodeToSampleIndex(
+    _PointNode node,
+    int nodeIndex,
+    List<TelemetrySample> fallbackSamples,
+  ) {
+    if (fallbackSamples.isEmpty) return nodeIndex;
+    var bestIdx = 0;
+    var bestDiff = double.infinity;
+    for (var i = 0; i < fallbackSamples.length; i++) {
+      final diff = (fallbackSamples[i].elapsedSec - node.tSec).abs();
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        bestIdx = i;
+      }
+    }
+    return bestIdx;
+  }
+
+  static List<TelemetryEventPin> _buildEventPins({
+    required List<_PointNode> nodes,
+    required List<TelemetrySample> fallbackSamples,
+    required UnitSystem unit,
+    required int peakSpeedIdx,
+    required int? hardestBrakeIdx,
+    required double maxBrakingG,
+    required int? hardestLaunchIdx,
+    required double maxAccelG,
+    required int? sharpestApexIdx,
+    required double maxLateralG,
+    required SprintMetric? bestSprint,
+  }) {
+    final pins = <TelemetryEventPin>[];
+
+    final peakNode = nodes[peakSpeedIdx];
+    pins.add(
+      TelemetryEventPin(
+        kind: TelemetryEventKind.peakSpeed,
+        label: 'Peak Speed',
+        valueLabel: UnitsFormatter.formatSpeed(peakNode.speedMps, unit),
+        sampleIndex:
+            _mapNodeToSampleIndex(peakNode, peakSpeedIdx, fallbackSamples),
+        lat: peakNode.lat,
+        lng: peakNode.lng,
+        elapsedSec: peakNode.tSec,
+      ),
+    );
+
+    if (hardestBrakeIdx != null) {
+      final node = nodes[hardestBrakeIdx];
+      pins.add(
+        TelemetryEventPin(
+          kind: TelemetryEventKind.hardestBrake,
+          label: 'Hardest Brake',
+          valueLabel: '-${UnitsFormatter.formatGForce(maxBrakingG)}',
+          sampleIndex:
+              _mapNodeToSampleIndex(node, hardestBrakeIdx, fallbackSamples),
+          lat: node.lat,
+          lng: node.lng,
+          elapsedSec: node.tSec,
+        ),
+      );
+    }
+
+    if (hardestLaunchIdx != null) {
+      final node = nodes[hardestLaunchIdx];
+      pins.add(
+        TelemetryEventPin(
+          kind: TelemetryEventKind.hardestLaunch,
+          label: 'Hardest Pull',
+          valueLabel: '+${UnitsFormatter.formatGForce(maxAccelG)}',
+          sampleIndex:
+              _mapNodeToSampleIndex(node, hardestLaunchIdx, fallbackSamples),
+          lat: node.lat,
+          lng: node.lng,
+          elapsedSec: node.tSec,
+        ),
+      );
+    }
+
+    if (sharpestApexIdx != null) {
+      final node = nodes[sharpestApexIdx];
+      pins.add(
+        TelemetryEventPin(
+          kind: TelemetryEventKind.sharpestApex,
+          label: 'Peak Apex',
+          valueLabel: UnitsFormatter.formatGForce(maxLateralG),
+          sampleIndex:
+              _mapNodeToSampleIndex(node, sharpestApexIdx, fallbackSamples),
+          lat: node.lat,
+          lng: node.lng,
+          elapsedSec: node.tSec,
+        ),
+      );
+    }
+
+    if (bestSprint != null) {
+      var closestIdx = 0;
+      var bestDiff = double.infinity;
+      for (var i = 0; i < nodes.length; i++) {
+        final diff = (nodes[i].tSec - bestSprint.startElapsedSec).abs();
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          closestIdx = i;
+        }
+      }
+      final node = nodes[closestIdx];
+      pins.add(
+        TelemetryEventPin(
+          kind: TelemetryEventKind.bestSprintStart,
+          label: bestSprint.label,
+          valueLabel: '${bestSprint.durationSec.toStringAsFixed(1)}s',
+          sampleIndex:
+              _mapNodeToSampleIndex(node, closestIdx, fallbackSamples),
+          lat: node.lat,
+          lng: node.lng,
+          elapsedSec: node.tSec,
+        ),
+      );
+    }
+
+    return pins;
+  }
+
+  static SprintMetric? _findBestRollingSprint(
+    List<_PointNode> nodes, {
+    required String label,
+    required double startSpeedMps,
+    required double targetSpeedMps,
+  }) {
+    SprintMetric? best;
+    double? startT;
+
+    for (var i = 1; i < nodes.length; i++) {
+      final prev = nodes[i - 1];
+      final curr = nodes[i];
+
+      if (prev.speedMps <= startSpeedMps && curr.speedMps > startSpeedMps) {
+        startT = _interpolateTime(
+          prev.tSec,
+          prev.speedMps,
+          curr.tSec,
+          curr.speedMps,
+          startSpeedMps,
+        );
+      } else if (curr.speedMps < startSpeedMps * 0.92) {
+        startT = null;
+      }
+
+      if (startT != null &&
+          prev.speedMps < targetSpeedMps &&
+          curr.speedMps >= targetSpeedMps) {
+        final endT = _interpolateTime(
+          prev.tSec,
+          prev.speedMps,
+          curr.tSec,
+          curr.speedMps,
+          targetSpeedMps,
+        );
+        final duration = endT - startT;
+        if (duration > 1.5 && duration < 90.0) {
+          if (best == null || duration < best.durationSec) {
+            best = SprintMetric(
+              label: label,
+              durationSec: duration,
+              startElapsedSec: startT,
+              endElapsedSec: endT,
+            );
+          }
+        }
+        startT = null;
+      }
+    }
+    return best;
+  }
+
+  static BrakingMetric? _findBestBrakingRun(
+    List<_PointNode> nodes, {
+    required String label,
+    required double startSpeedMps,
+  }) {
+    BrakingMetric? best;
+    double? brakeStartT;
+    double? brakeStartDist;
+
+    for (var i = 1; i < nodes.length; i++) {
+      final prev = nodes[i - 1];
+      final curr = nodes[i];
+
+      // Trigger when descending across startSpeedMps.
+      if (prev.speedMps >= startSpeedMps && curr.speedMps < startSpeedMps) {
+        brakeStartT = _interpolateTime(
+          prev.tSec,
+          prev.speedMps,
+          curr.tSec,
+          curr.speedMps,
+          startSpeedMps,
+        );
+        final dt = curr.tSec - prev.tSec;
+        final frac = dt > 0
+            ? ((brakeStartT - prev.tSec) / dt).clamp(0.0, 1.0)
+            : 0.0;
+        brakeStartDist = prev.cumDistM + (curr.cumDistM - prev.cumDistM) * frac;
+      } else if (curr.speedMps > prev.speedMps + 2.0) {
+        // Re-accelerated significantly, cancel braking window.
+        brakeStartT = null;
+        brakeStartDist = null;
+      }
+
+      if (brakeStartT != null &&
+          brakeStartDist != null &&
+          curr.speedMps <= _launchThresholdMps) {
+        final endT = _interpolateTime(
+          prev.tSec,
+          prev.speedMps,
+          curr.tSec,
+          curr.speedMps,
+          _launchThresholdMps,
+        );
+        final dt = curr.tSec - prev.tSec;
+        final frac = dt > 0 ? ((endT - prev.tSec) / dt).clamp(0.0, 1.0) : 1.0;
+        final endDist = prev.cumDistM + (curr.cumDistM - prev.cumDistM) * frac;
+        final distance = endDist - brakeStartDist;
+        final duration = endT - brakeStartT;
+        if (duration >= 1.2 &&
+            duration <= 18.0 &&
+            distance >= 12.0 &&
+            distance <= 450.0) {
+          if (best == null || distance < best.distanceMeters) {
+            best = BrakingMetric(
+              label: label,
+              distanceMeters: distance,
+              durationSec: duration,
+              startElapsedSec: brakeStartT,
+              endElapsedSec: endT,
+            );
+          }
+        }
+        brakeStartT = null;
+        brakeStartDist = null;
+      }
+    }
+    return best;
+  }
+
+  /*
   static DriveAnalytics analyze({
     required List<RoutePointData> rawPoints,
     required List<TelemetrySample> fallbackSamples,
@@ -187,6 +786,7 @@ abstract final class DriveTelemetryAnalyzer {
       splits: splits,
     );
   }
+  */
 
   static List<_PointNode> _buildNodes(
     List<RoutePointData> rawPoints,
@@ -216,6 +816,9 @@ abstract final class DriveTelemetryAnalyzer {
             tSec: math.max(0.0, (p.recordedAtMs - t0) / 1000.0),
             cumDistM: cumDist,
             hasHeading: p.headingDeg >= 0,
+            latG: p.latG,
+            lonG: p.lonG,
+            leanDeg: p.leanDeg,
           ),
         );
       }
@@ -243,6 +846,9 @@ abstract final class DriveTelemetryAnalyzer {
           tSec: s.elapsedSec.toDouble(),
           cumDistM: s.distanceFromStartM,
           hasHeading: hasHeading,
+          latG: s.latG,
+          lonG: s.lonG,
+          leanDeg: s.leanDeg,
         ),
       );
     }

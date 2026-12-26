@@ -30,6 +30,9 @@ class AppSettings {
     this.drivingEventsEnabled = true,
     this.keepScreenAwake = true,
     this.speedAlertKmh,
+    // Gene - Dec, 26, 2026: add audio and haptic co-pilot settings
+    this.hapticCoPilotEnabled = true,
+    this.voiceCoPilotEnabled = true,
   });
 
   final UnitSystem unitSystem;
@@ -42,6 +45,8 @@ class AppSettings {
   final bool drivingEventsEnabled;
   final bool keepScreenAwake;
   final double? speedAlertKmh;
+  final bool hapticCoPilotEnabled;
+  final bool voiceCoPilotEnabled;
 
   AppSettings copyWith({
     UnitSystem? unitSystem,
@@ -55,6 +60,8 @@ class AppSettings {
     bool? keepScreenAwake,
     double? speedAlertKmh,
     bool clearSpeedAlert = false,
+    bool? hapticCoPilotEnabled,
+    bool? voiceCoPilotEnabled,
   }) {
     return AppSettings(
       unitSystem: unitSystem ?? this.unitSystem,
@@ -69,6 +76,8 @@ class AppSettings {
       keepScreenAwake: keepScreenAwake ?? this.keepScreenAwake,
       speedAlertKmh:
           clearSpeedAlert ? null : (speedAlertKmh ?? this.speedAlertKmh),
+      hapticCoPilotEnabled: hapticCoPilotEnabled ?? this.hapticCoPilotEnabled,
+      voiceCoPilotEnabled: voiceCoPilotEnabled ?? this.voiceCoPilotEnabled,
     );
   }
 }
@@ -85,6 +94,9 @@ class AppSettingsNotifier extends Notifier<AppSettings> {
   static const _kDrivingEvents = 'vaya_driving_events';
   static const _kKeepScreenAwake = 'vaya_keep_screen_awake';
   static const _kSpeedAlertKmh = 'vaya_speed_alert_kmh';
+  // Gene - Dec, 26, 2026: prefs keys for co-pilot haptics and voice callouts
+  static const _kHapticCoPilot = 'vaya_haptic_copilot';
+  static const _kVoiceCoPilot = 'vaya_voice_copilot';
 
   @override
   AppSettings build() {
@@ -100,6 +112,8 @@ class AppSettingsNotifier extends Notifier<AppSettings> {
       drivingEventsEnabled: prefs.getBool(_kDrivingEvents) ?? true,
       keepScreenAwake: prefs.getBool(_kKeepScreenAwake) ?? true,
       speedAlertKmh: prefs.getDouble(_kSpeedAlertKmh),
+      hapticCoPilotEnabled: prefs.getBool(_kHapticCoPilot) ?? true,
+      voiceCoPilotEnabled: prefs.getBool(_kVoiceCoPilot) ?? true,
     );
   }
 
@@ -173,6 +187,17 @@ class AppSettingsNotifier extends Notifier<AppSettings> {
       state = state.copyWith(speedAlertKmh: kmh);
       await prefs.setDouble(_kSpeedAlertKmh, kmh);
     }
+  }
+
+  // Gene - Dec, 26, 2026: setters for audio and haptic co-pilot toggles
+  Future<void> setHapticCoPilotEnabled(bool value) async {
+    state = state.copyWith(hapticCoPilotEnabled: value);
+    await ref.read(sharedPreferencesProvider).setBool(_kHapticCoPilot, value);
+  }
+
+  Future<void> setVoiceCoPilotEnabled(bool value) async {
+    state = state.copyWith(voiceCoPilotEnabled: value);
+    await ref.read(sharedPreferencesProvider).setBool(_kVoiceCoPilot, value);
   }
 }
 

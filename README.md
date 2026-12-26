@@ -20,12 +20,16 @@
 - **Live Drive Recorder & Demo Simulator**
   - Interactive `flutter_map` canvas with live speed-colored route polylines and pulsing position marker.
   - Digital tachometer/speedometer HUD with tabular figures (`km/h` or `mph`), top speed, average speed, distance, moving/elapsed time, and elevation gain.
+  <!-- Gene - Dec, 26, 2026: document IMU gauges, Track Day lap timer, landscape HUD, co-pilot, Replay 2.0, ghost compare, and GPX import -->
+  - **Motorsport Cockpit & Landscape Mount HUD**: live IMU G-Force friction circle (G-Ball) and motorcycle lean angle gauge (`sensors_plus`) with one-tap 3D mount zeroing, fullscreen dashboard mount layout, and audio-ducking voice + haptic co-pilot (`flutter_tts`).
+  - **Track Day Lap & Sector Timer**: manual start/finish gate drop or automatic closed-circuit loop detection, 3-sector splitting (`S1`/`S2`/`S3`), live delta-to-best-lap bar, and a 3-lap Track Day Circuit Demo simulator.
   - **Anti-glitch GPS filter**: drops low-accuracy fixes (`> 35 m`), rejects teleport spikes, and requires two consecutive valid readings before setting a Peak Speed PR.
   - **Crash-safe checkpointing**: batches raw GPS points into Drift SQLite every 5 seconds / 10 points with automatic recovery on relaunch.
-  - Built-in **Demo Drive Simulator** to test live telemetry, charts, and share cards indoors without driving.
-- **Drive History & Telemetry Replay**
-  - Filterable drive feed with fast custom-painted route thumbnails, mode chips (`Road Cruise`, `Scenic Tour`, `Twisties`, `Track Day`), and PR trophy badges.
-  - Full-route `flutter_map` replay with Start, Finish, and Peak Speed pins, speed-zone percentage breakdown, scrubbable `fl_chart` speed/elevation trace synced to a live map cursor, and **GPX 1.1 export**.
+  - Built-in **Demo Drive Simulator** (Canyon Twisties & Track Day Circuit) to test live telemetry, lapping, charts, and share cards indoors without driving.
+- **Drive History, Replay 2.0 & Ghost Comparison**
+  - Filterable drive feed with fast custom-painted route thumbnails, mode chips (`Road Cruise`, `Scenic Tour`, `Twisties`, `Track Day`), PR trophy badges, and **GPX 1.1 import & export**.
+  - Full-route `flutter_map` Replay 2.0 with variable playback speeds (`0.5x`-`10x`), Follow Camera, clickable telemetry event pins, lap/sector breakdowns, extended benchmarks (`0-100`, `100-200`, `1/8 mi`, `1/4 mi`, `100-0` braking, peak G/lean), and a 4-mode scrubbable chart (`Speed`, `Elev`, `G`, `Lean`).
+  - **Drive-vs-Drive & Lap-vs-Lap Ghost Comparison**: distance-aligned dual-route map replay, shaded Time Advantage delta curve, dual speed overlay, and head-to-head stat table.
 - **Brag Card Studio**
   - Export crisp 3x PNG share graphics via `share_plus` in `9:16` Story or `1:1` Square formats across three templates:
     - **Telemetry Dark**: carbon backdrop, speed-colored route artwork, peak/avg stats, and vehicle badge.
@@ -49,7 +53,9 @@
 <!-- Gene - Dec, 20, 2026: switch GPS entry from geolocator to tracelet -->
 <!-- | Maps & GPS | `flutter_map` (OpenStreetMap Dark, OpenStreetMap Standard, OpenTopoMap), `geolocator`, `latlong2` | -->
 | Maps & GPS | `flutter_map` (OpenStreetMap Dark, OpenStreetMap Standard, OpenTopoMap), `tracelet`, `latlong2` |
-| Charts & Media | `fl_chart`, `share_plus`, `image_picker`, `wakelock_plus` |
+<!-- Gene - Dec, 26, 2026: list sensors_plus, flutter_tts, and file_picker in Tech Stack -->
+<!-- | Charts & Media | `fl_chart`, `share_plus`, `image_picker`, `wakelock_plus` | -->
+| Charts, IMU & Media | `fl_chart`, `sensors_plus`, `flutter_tts`, `file_picker`, `share_plus`, `image_picker`, `wakelock_plus` |
 | Routing | `go_router` (`StatefulShellRoute.indexedStack`) |
 
 ---

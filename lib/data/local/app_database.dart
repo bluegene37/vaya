@@ -33,12 +33,17 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor]) : super(executor ?? _openConnection());
 
   // Gene - Dec, 23, 2026: bump schema to v2 for indexes and enable foreign keys
+  // Gene - Dec, 26, 2026: bump schema to v3 for nullable IMU and lap columns on route_points
   /*
   @override
   int get schemaVersion => 1;
   */
+  /*
   @override
   int get schemaVersion => 2;
+  */
+  @override
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -57,6 +62,12 @@ class AppDatabase extends _$AppDatabase {
             await customStatement(
               'CREATE INDEX IF NOT EXISTS sync_outbox_entity_idx ON sync_outbox (entity_type, entity_id)',
             );
+          }
+          if (from < 3) {
+            await m.addColumn(routePoints, routePoints.latG);
+            await m.addColumn(routePoints, routePoints.lonG);
+            await m.addColumn(routePoints, routePoints.leanDeg);
+            await m.addColumn(routePoints, routePoints.lapIndex);
           }
         },
         beforeOpen: (details) async {

@@ -1,5 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+// Gene - Dec, 26, 2026: add memoized drive analytics provider so replay ticks never recompute metrics
+import 'package:vaya/core/providers/settings_providers.dart';
+import 'package:vaya/core/utils/drive_telemetry_analyzer.dart';
 import 'package:vaya/data/repositories/drive_repository.dart';
 import 'package:vaya/domain/models/drive.dart';
 import 'package:vaya/domain/models/driver_profile.dart';
@@ -177,4 +180,18 @@ final driveRawPointsProvider =
 
 final personalRecordsProvider = StreamProvider<PersonalRecords>((ref) {
   return ref.watch(driveRepositoryProvider).watchPersonalRecords();
+});
+
+// Gene - Dec, 26, 2026: memoized telemetry analysis keyed by driveId and unit system
+final driveAnalyticsProvider =
+    Provider.family<DriveAnalytics, String>((ref, driveId) {
+  final drive = ref.watch(driveDetailProvider(driveId)).value;
+  if (drive == null) return const DriveAnalytics();
+  final rawPoints = ref.watch(driveRawPointsProvider(driveId)).value ?? const [];
+  final unit = ref.watch(appSettingsProvider.select((s) => s.unitSystem));
+  return DriveTelemetryAnalyzer.analyze(
+    rawPoints: rawPoints,
+    fallbackSamples: drive.telemetrySamples,
+    unit: unit,
+  );
 });

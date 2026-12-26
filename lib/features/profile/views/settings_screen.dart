@@ -152,6 +152,31 @@ class SettingsScreen extends ConsumerWidget {
             value: settings.keepScreenAwake,
             onChanged: notifier.setKeepScreenAwake,
           ),
+          // Gene - Dec, 26, 2026: add audio and haptic co-pilot toggles
+          const Divider(height: 24),
+          Text(
+            'Motorsport Cockpit & Co-Pilot',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 6),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Voice Co-Pilot Callouts'),
+            subtitle: const Text(
+              'Speak lap splits, new top speed PRs, and speed alerts while ducking music',
+            ),
+            value: settings.voiceCoPilotEnabled,
+            onChanged: notifier.setVoiceCoPilotEnabled,
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Haptic Cockpit Alerts'),
+            subtitle: const Text(
+              'Vibrate on lap crossings, PRs, speed alerts, and auto-pause',
+            ),
+            value: settings.hapticCoPilotEnabled,
+            onChanged: notifier.setHapticCoPilotEnabled,
+          ),
           const SizedBox(height: 8),
           Text(
             'Speed Alert',

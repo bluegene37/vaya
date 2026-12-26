@@ -14,7 +14,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:vaya/core/providers/settings_providers.dart';
 import 'package:vaya/core/theme/vaya_theme.dart';
-import 'package:vaya/core/utils/drive_telemetry_analyzer.dart';
+// Gene - Dec, 26, 2026: analyzer and map tile layer moved to drive_analytics_card and drive_replay_map_card
+// import 'package:vaya/core/utils/drive_telemetry_analyzer.dart';
 // Gene - Dec, 23, 2026: surface friendly errors for GPX export failures
 import 'package:vaya/core/utils/error_mapper.dart';
 import 'package:vaya/core/utils/geo_math.dart';
@@ -24,7 +25,7 @@ import 'package:vaya/core/widgets/kpi_card.dart';
 // Gene - Dec, 6, 2026: import NeuSurface for sunken map bezel and neumorphic buttons
 import 'package:vaya/core/widgets/neu_surface.dart';
 // Gene - Dec, 6, 2026: import VayaMapTileLayer for pure OpenStreetMap replay tiles
-import 'package:vaya/core/widgets/vaya_map_tile_layer.dart';
+// import 'package:vaya/core/widgets/vaya_map_tile_layer.dart';
 import 'package:vaya/core/widgets/status_badge.dart';
 // Gene - Dec, 24, 2026: resolve private drive photos with Supabase auth headers
 import 'package:vaya/data/remote/supabase_client_provider.dart';
@@ -35,6 +36,11 @@ import 'package:vaya/domain/models/drive.dart';
 import 'package:vaya/domain/models/enums.dart';
 import 'package:vaya/domain/models/vehicle.dart';
 import 'package:vaya/features/drives/providers/drives_providers.dart';
+// Gene - Dec, 26, 2026: import decomposed Replay 2.0 map, analytics, lap splits, and photos widgets
+import 'package:vaya/features/drives/widgets/drive_analytics_card.dart';
+import 'package:vaya/features/drives/widgets/drive_lap_splits_card.dart';
+import 'package:vaya/features/drives/widgets/drive_photos_card.dart';
+import 'package:vaya/features/drives/widgets/drive_replay_map_card.dart';
 import 'package:vaya/features/drives/widgets/speed_zones_bar.dart';
 import 'package:vaya/features/drives/widgets/telemetry_chart.dart';
 import 'package:vaya/features/garage/providers/garage_providers.dart';
@@ -50,6 +56,101 @@ class DriveDetailScreen extends ConsumerStatefulWidget {
 
 class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
   final MapController _mapController = MapController();
+  // Gene - Dec, 26, 2026: isolate scrub ticks in ValueNotifier, memoize polylines, and add variable speed + camera follow
+  static const List<double> _speedSteps = [0.5, 1.0, 2.0, 5.0, 10.0];
+  final ValueNotifier<int?> _scrubNotifier = ValueNotifier<int?>(null);
+  Timer? _replayTimer;
+  bool _replaying = false;
+  double _playbackSpeed = 1.0;
+  bool _cameraFollow = false;
+  int? _selectedLapNumber;
+  bool _exportingGpx = false;
+
+  String? _cachedPolyKey;
+  List<Polyline> _cachedPolylines = const [];
+  List<LatLng> _cachedPoints = const [];
+
+  @override
+  void dispose() {
+    _replayTimer?.cancel();
+    _scrubNotifier.dispose();
+    _mapController.dispose();
+    super.dispose();
+  }
+
+  void _ensurePolylinesCached(DriveRecord drive) {
+    final key = '${drive.id}_${drive.telemetrySamples.length}_${drive.updatedAt.millisecondsSinceEpoch}';
+    if (_cachedPolyKey == key) return;
+    _cachedPolyKey = key;
+    _cachedPolylines = SpeedColorRamp.buildColoredPolylines(
+      drive.telemetrySamples,
+      strokeWidth: 5.0,
+    );
+    _cachedPoints = [
+      for (final s in drive.telemetrySamples) LatLng(s.lat, s.lng),
+    ];
+  }
+
+  void _jumpToSample(int? idx, List<TelemetrySample> samples) {
+    _scrubNotifier.value = idx;
+    if (idx != null && idx >= 0 && idx < samples.length) {
+      final s = samples[idx];
+      try {
+        _mapController.move(LatLng(s.lat, s.lng), _mapController.camera.zoom);
+      } catch (_) {}
+    }
+  }
+
+  void _cyclePlaybackSpeed(List<TelemetrySample> samples) {
+    final currIdx = _speedSteps.indexOf(_playbackSpeed);
+    final nextSpeed = _speedSteps[(currIdx + 1) % _speedSteps.length];
+    setState(() => _playbackSpeed = nextSpeed);
+    if (_replaying) {
+      _startReplayTimer(samples);
+    }
+  }
+
+  void _startReplayTimer(List<TelemetrySample> samples) {
+    _replayTimer?.cancel();
+    final tickMs = (120 / _playbackSpeed).round().clamp(16, 400);
+    _replayTimer = Timer.periodic(Duration(milliseconds: tickMs), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      final nextIdx = (_scrubNotifier.value ?? -1) + 1;
+      if (nextIdx >= samples.length) {
+        timer.cancel();
+        _replayTimer = null;
+        setState(() => _replaying = false);
+        return;
+      }
+      _scrubNotifier.value = nextIdx;
+      if (_cameraFollow) {
+        final s = samples[nextIdx];
+        try {
+          _mapController.move(LatLng(s.lat, s.lng), _mapController.camera.zoom);
+        } catch (_) {}
+      }
+    });
+  }
+
+  void _toggleReplay(List<TelemetrySample> samples) {
+    if (samples.length < 2) return;
+    if (_replaying) {
+      _replayTimer?.cancel();
+      _replayTimer = null;
+      setState(() => _replaying = false);
+      return;
+    }
+
+    final curr = _scrubNotifier.value;
+    final startIdx = (curr == null || curr >= samples.length - 1) ? 0 : curr;
+    _scrubNotifier.value = startIdx;
+    setState(() => _replaying = true);
+    _startReplayTimer(samples);
+  }
+  /*
   Timer? _replayTimer;
   int? _scrubIndex;
   bool _replaying = false;
@@ -94,6 +195,7 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
       setState(() => _scrubIndex = idx);
     });
   }
+  */
 
   void _fitRoute(List<LatLng> points) {
     if (points.length < 2) return;
@@ -491,24 +593,27 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
         final scheme = Theme.of(context).colorScheme;
         final semantic = VayaSemanticColors.of(context);
         final samples = drive.telemetrySamples;
-        final polylines =
-            SpeedColorRamp.buildColoredPolylines(samples, strokeWidth: 5.0);
-        final peakSample = samples.isEmpty
-            ? null
-            : samples.reduce((a, b) => a.speedMps >= b.speedMps ? a : b);
-        final scrubSample = _scrubIndex != null &&
-                _scrubIndex! >= 0 &&
-                _scrubIndex! < samples.length
-            ? samples[_scrubIndex!]
-            : null;
+        final analytics = ref.watch(driveAnalyticsProvider(drive.id));
+        _ensurePolylinesCached(drive);
+        final polylines = _cachedPolylines;
+        final points = _cachedPoints;
 
-        final points = [for (final s in samples) LatLng(s.lat, s.lng)];
-        final hasBounds = points.length >= 2;
+        final highlightedLapPoints = _selectedLapNumber == null
+            ? const <LatLng>[]
+            : [
+                for (final s in samples)
+                  if (s.lapIndex == _selectedLapNumber) LatLng(s.lat, s.lng),
+              ];
 
         return Scaffold(
           appBar: AppBar(
             title: Text(drive.title),
             actions: [
+              IconButton(
+                tooltip: 'Compare Run',
+                onPressed: () => context.push('/drives/${drive.id}/compare'),
+                icon: const Icon(Icons.compare_arrows_rounded),
+              ),
               IconButton(
                 tooltip: 'Share Brag Card',
                 onPressed: () => context.push('/drives/${drive.id}/share'),
@@ -518,11 +623,18 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
                 builder: (menuCtx) => PopupMenuButton<String>(
                   tooltip: 'Drive options',
                   onSelected: (value) {
+                    if (value == 'compare') {
+                      context.push('/drives/${drive.id}/compare');
+                    }
                     if (value == 'gpx') _exportGpx(drive, menuCtx);
                     if (value == 'edit') _editMetadata(drive, garage);
                     if (value == 'delete') _deleteDrive(drive);
                   },
                   itemBuilder: (_) => const [
+                    PopupMenuItem(
+                      value: 'compare',
+                      child: Text('Compare Ghost Run'),
+                    ),
                     PopupMenuItem(value: 'gpx', child: Text('Export GPX')),
                     PopupMenuItem(value: 'edit', child: Text('Edit Details')),
                     PopupMenuItem(value: 'delete', child: Text('Delete Drive')),
@@ -534,158 +646,28 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
           body: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              // Gene - Dec, 6, 2026: frame replay map in raised neumorphic bezel
-              NeuSurface(
-                style: NeuStyle.raised,
-                borderRadius: 20,
-                padding: const EdgeInsets.all(6),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(15),
-                  child: SizedBox(
-                    height: 244,
-                    child: Stack(
-                      children: [
-                        Semantics(
-                          label:
-                              'Route replay map for ${drive.title}, ${UnitsFormatter.formatDistance(drive.distanceMeters, unit)}',
-                          child: ExcludeSemantics(
-                            child: FlutterMap(
-                              mapController: _mapController,
-                              options: MapOptions(
-                                initialCenter: points.isNotEmpty
-                                    ? points.first
-                                    : const LatLng(34.2368, -118.1765),
-                                initialZoom: 13.5,
-                                initialCameraFit: hasBounds
-                                    ? CameraFit.bounds(
-                                        bounds: LatLngBounds.fromPoints(points),
-                                        padding: const EdgeInsets.all(36),
-                                        maxZoom: 16.0,
-                                      )
-                                    : null,
-                              ),
-                              children: [
-                                VayaMapTileLayer(
-                                  style: settings.mapTileStyle,
-                                  tileProvider: tileProvider,
-                                ),
-                                if (polylines.isNotEmpty)
-                                  PolylineLayer(polylines: polylines),
-                                if (samples.isNotEmpty)
-                                  MarkerLayer(
-                                    markers: [
-                                      Marker(
-                                        point: LatLng(
-                                          samples.first.lat,
-                                          samples.first.lng,
-                                        ),
-                                        width: 18,
-                                        height: 18,
-                                        child: _MapPin(
-                                          color: VayaColors.success,
-                                        ),
-                                      ),
-                                      Marker(
-                                        point: LatLng(
-                                          samples.last.lat,
-                                          samples.last.lng,
-                                        ),
-                                        width: 18,
-                                        height: 18,
-                                        child: _MapPin(
-                                          color: VayaColors.electricEmerald,
-                                        ),
-                                      ),
-                                      if (peakSample != null)
-                                        Marker(
-                                          point: LatLng(
-                                            peakSample.lat,
-                                            peakSample.lng,
-                                          ),
-                                          width: 26,
-                                          height: 26,
-                                          child: Container(
-                                            decoration: BoxDecoration(
-                                              color: VayaColors.speedPeak,
-                                              shape: BoxShape.circle,
-                                              border: Border.all(
-                                                color: Colors.white,
-                                                width: 2,
-                                              ),
-                                            ),
-                                            child: const Icon(
-                                              Icons.bolt_rounded,
-                                              size: 14,
-                                              color: Colors.white,
-                                            ),
-                                          ),
-                                        ),
-                                      if (scrubSample != null)
-                                        Marker(
-                                          point: LatLng(
-                                            scrubSample.lat,
-                                            scrubSample.lng,
-                                          ),
-                                          width: 22,
-                                          height: 22,
-                                          child: Container(
-                                            decoration: BoxDecoration(
-                                              color: VayaColors.electricCobalt,
-                                              shape: BoxShape.circle,
-                                              border: Border.all(
-                                                color: Colors.white,
-                                                width: 3,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        if (hasBounds)
-                          Positioned(
-                            top: 8,
-                            right: 8,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                // Gene - Dec, 23, 2026: keep full 48dp hit targets on map overlay buttons
-                                IconButton.filledTonal(
-                                  tooltip: _replaying
-                                      ? 'Pause replay'
-                                      : 'Replay route',
-                                  onPressed: () => _toggleReplay(samples),
-                                  icon: Icon(
-                                    _replaying
-                                        ? Icons.pause_rounded
-                                        : Icons.play_arrow_rounded,
-                                    size: 20,
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                IconButton.filledTonal(
-                                  tooltip: 'Fit route',
-                                  onPressed: () => _fitRoute(points),
-                                  icon: const Icon(
-                                    Icons.fit_screen_rounded,
-                                    size: 20,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        Positioned(
-                          right: 8,
-                          bottom: 8,
-                          child: VayaMapAttribution(style: settings.mapTileStyle),
-                        ),
-                      ],
-                    ),
-                  ),
-              ),
+              // Gene - Dec, 26, 2026: Replay 2.0 map card with ValueListenable cursor, speed toggle, follow camera, and event markers
+              DriveReplayMapCard(
+                title: drive.title,
+                distanceMeters: drive.distanceMeters,
+                unit: unit,
+                mapStyle: settings.mapTileStyle,
+                tileProvider: tileProvider,
+                mapController: _mapController,
+                samples: samples,
+                points: points,
+                polylines: polylines,
+                highlightedLapPoints: highlightedLapPoints,
+                events: analytics.events,
+                scrubIndexListenable: _scrubNotifier,
+                replaying: _replaying,
+                playbackSpeed: _playbackSpeed,
+                cameraFollow: _cameraFollow,
+                onToggleReplay: () => _toggleReplay(samples),
+                onCycleSpeed: () => _cyclePlaybackSpeed(samples),
+                onToggleFollow: () =>
+                    setState(() => _cameraFollow = !_cameraFollow),
+                onFitRoute: () => _fitRoute(points),
               ),
               const SizedBox(height: 14),
               Wrap(
@@ -694,8 +676,6 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
                 children: [
                   StatusBadge(
                     label: drive.mode.label,
-                    // Gene - Dec, 6, 2026: replace racingOrange with electricEmerald
-                    // color: VayaColors.racingOrange,
                     color: VayaColors.electricEmerald,
                     icon: drive.mode.icon,
                   ),
@@ -725,11 +705,29 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
                 Text(drive.notes!),
               ],
               const SizedBox(height: 14),
-              // Gene - Dec, 6, 2026: use tactile NeuButton for Brag Card CTA
-              NeuButton(
-                onPressed: () => context.push('/drives/${drive.id}/share'),
-                icon: Icons.auto_awesome_mosaic_rounded,
-                label: 'Create & Share Brag Card',
+              // Gene - Dec, 26, 2026: Brag Card and Ghost Comparison action row
+              Row(
+                children: [
+                  Expanded(
+                    flex: 3,
+                    child: NeuButton(
+                      onPressed: () => context.push('/drives/${drive.id}/share'),
+                      icon: Icons.auto_awesome_mosaic_rounded,
+                      label: 'Brag Card',
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    flex: 2,
+                    child: NeuButton(
+                      isPrimary: false,
+                      onPressed: () =>
+                          context.push('/drives/${drive.id}/compare'),
+                      icon: Icons.compare_arrows_rounded,
+                      label: 'Compare',
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 14),
               Row(
@@ -744,8 +742,6 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
                       ),
                       unit: UnitsFormatter.speedUnit(unit),
                       icon: Icons.bolt_rounded,
-                      // Gene - Dec, 23, 2026: use light-safe semantic accents on drive detail KPIs
-                      // accentColor: VayaColors.speedPeak,
                       accentColor: semantic.peak,
                     ),
                   ),
@@ -790,7 +786,6 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
                             : drive.durationSec,
                       ),
                       icon: Icons.timer_rounded,
-                      // accentColor: VayaColors.success,
                       accentColor: semantic.success,
                     ),
                   ),
@@ -809,7 +804,6 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
                       ),
                       unit: UnitsFormatter.altitudeUnit(unit),
                       icon: Icons.terrain_rounded,
-                      // accentColor: VayaColors.warning,
                       accentColor: semantic.warning,
                     ),
                   ),
@@ -839,25 +833,39 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
                       ?.copyWith(color: scheme.onSurfaceVariant),
                 ),
               ],
+              if (analytics.laps.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                DriveLapSplitsCard(
+                  laps: analytics.laps,
+                  bestLap: analytics.bestLap,
+                  theoreticalBestSec: analytics.theoreticalBestLapSec,
+                  unit: unit,
+                  selectedLapNumber: _selectedLapNumber,
+                  onSelectLap: (lap) =>
+                      setState(() => _selectedLapNumber = lap),
+                  onCompareLaps: (lapA, lapB) => context.push(
+                    '/drives/${drive.id}/compare?lapA=$lapA&lapB=$lapB',
+                  ),
+                ),
+              ],
               const SizedBox(height: 14),
-              // Gene - Dec, 20, 2026: performance launches, G-forces, smoothness, and splits
-              _DriveAnalyticsSection(
-                drive: drive,
+              DriveAnalyticsCard(
+                analytics: analytics,
                 unit: unit,
+                onJumpToEvent: (pin) =>
+                    _jumpToSample(pin.sampleIndex, samples),
               ),
               const SizedBox(height: 14),
-              // Gene - Dec, 25, 2026: pass active unit to SpeedZonesBar and support removing synced remote photos
               SpeedZonesBar(samples: samples, unit: unit),
               const SizedBox(height: 14),
               TelemetryChart(
                 samples: samples,
                 unit: unit,
-                scrubIndex: _scrubIndex,
-                onScrubIndex: (idx) => setState(() => _scrubIndex = idx),
+                scrubIndexListenable: _scrubNotifier,
+                onScrubIndex: (idx) => _jumpToSample(idx, samples),
               ),
               const SizedBox(height: 14),
-              // Gene - Dec, 20, 2026: drive photo gallery with camera, gallery, preview, and delete
-              _DrivePhotosSection(
+              DrivePhotosCard(
                 drive: drive,
                 onAddCamera: () => _addPhoto(drive, ImageSource.camera),
                 onAddGallery: () => _addPhoto(drive, ImageSource.gallery),
@@ -885,6 +893,8 @@ class _DriveDetailScreenState extends ConsumerState<DriveDetailScreen> {
   }
 }
 
+// Gene - Dec, 26, 2026: inline _MapPin, _DriveAnalyticsSection, and _DrivePhotosSection moved to lib/features/drives/widgets/
+/*
 class _MapPin extends StatelessWidget {
   const _MapPin({required this.color});
 
@@ -1552,3 +1562,4 @@ class _DrivePhotosSection extends ConsumerWidget {
   }
   */
 }
+*/

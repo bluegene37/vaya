@@ -3268,6 +3268,46 @@ class $RoutePointsTable extends RoutePoints
     type: DriftSqlType.int,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _latGMeta = const VerificationMeta('latG');
+  @override
+  late final GeneratedColumn<double> latG = GeneratedColumn<double>(
+    'lat_g',
+    aliasedName,
+    true,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _lonGMeta = const VerificationMeta('lonG');
+  @override
+  late final GeneratedColumn<double> lonG = GeneratedColumn<double>(
+    'lon_g',
+    aliasedName,
+    true,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _leanDegMeta = const VerificationMeta(
+    'leanDeg',
+  );
+  @override
+  late final GeneratedColumn<double> leanDeg = GeneratedColumn<double>(
+    'lean_deg',
+    aliasedName,
+    true,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _lapIndexMeta = const VerificationMeta(
+    'lapIndex',
+  );
+  @override
+  late final GeneratedColumn<int> lapIndex = GeneratedColumn<int>(
+    'lap_index',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -3280,6 +3320,10 @@ class $RoutePointsTable extends RoutePoints
     headingDeg,
     accuracyM,
     recordedAtMs,
+    latG,
+    lonG,
+    leanDeg,
+    lapIndex,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -3371,6 +3415,30 @@ class $RoutePointsTable extends RoutePoints
     } else if (isInserting) {
       context.missing(_recordedAtMsMeta);
     }
+    if (data.containsKey('lat_g')) {
+      context.handle(
+        _latGMeta,
+        latG.isAcceptableOrUnknown(data['lat_g']!, _latGMeta),
+      );
+    }
+    if (data.containsKey('lon_g')) {
+      context.handle(
+        _lonGMeta,
+        lonG.isAcceptableOrUnknown(data['lon_g']!, _lonGMeta),
+      );
+    }
+    if (data.containsKey('lean_deg')) {
+      context.handle(
+        _leanDegMeta,
+        leanDeg.isAcceptableOrUnknown(data['lean_deg']!, _leanDegMeta),
+      );
+    }
+    if (data.containsKey('lap_index')) {
+      context.handle(
+        _lapIndexMeta,
+        lapIndex.isAcceptableOrUnknown(data['lap_index']!, _lapIndexMeta),
+      );
+    }
     return context;
   }
 
@@ -3420,6 +3488,22 @@ class $RoutePointsTable extends RoutePoints
         DriftSqlType.int,
         data['${effectivePrefix}recorded_at_ms'],
       )!,
+      latG: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}lat_g'],
+      ),
+      lonG: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}lon_g'],
+      ),
+      leanDeg: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}lean_deg'],
+      ),
+      lapIndex: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}lap_index'],
+      ),
     );
   }
 
@@ -3440,6 +3524,10 @@ class RoutePointRow extends DataClass implements Insertable<RoutePointRow> {
   final double headingDeg;
   final double accuracyM;
   final int recordedAtMs;
+  final double? latG;
+  final double? lonG;
+  final double? leanDeg;
+  final int? lapIndex;
   const RoutePointRow({
     required this.id,
     required this.driveId,
@@ -3451,6 +3539,10 @@ class RoutePointRow extends DataClass implements Insertable<RoutePointRow> {
     required this.headingDeg,
     required this.accuracyM,
     required this.recordedAtMs,
+    this.latG,
+    this.lonG,
+    this.leanDeg,
+    this.lapIndex,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -3465,6 +3557,18 @@ class RoutePointRow extends DataClass implements Insertable<RoutePointRow> {
     map['heading_deg'] = Variable<double>(headingDeg);
     map['accuracy_m'] = Variable<double>(accuracyM);
     map['recorded_at_ms'] = Variable<int>(recordedAtMs);
+    if (!nullToAbsent || latG != null) {
+      map['lat_g'] = Variable<double>(latG);
+    }
+    if (!nullToAbsent || lonG != null) {
+      map['lon_g'] = Variable<double>(lonG);
+    }
+    if (!nullToAbsent || leanDeg != null) {
+      map['lean_deg'] = Variable<double>(leanDeg);
+    }
+    if (!nullToAbsent || lapIndex != null) {
+      map['lap_index'] = Variable<int>(lapIndex);
+    }
     return map;
   }
 
@@ -3480,6 +3584,14 @@ class RoutePointRow extends DataClass implements Insertable<RoutePointRow> {
       headingDeg: Value(headingDeg),
       accuracyM: Value(accuracyM),
       recordedAtMs: Value(recordedAtMs),
+      latG: latG == null && nullToAbsent ? const Value.absent() : Value(latG),
+      lonG: lonG == null && nullToAbsent ? const Value.absent() : Value(lonG),
+      leanDeg: leanDeg == null && nullToAbsent
+          ? const Value.absent()
+          : Value(leanDeg),
+      lapIndex: lapIndex == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lapIndex),
     );
   }
 
@@ -3499,6 +3611,10 @@ class RoutePointRow extends DataClass implements Insertable<RoutePointRow> {
       headingDeg: serializer.fromJson<double>(json['headingDeg']),
       accuracyM: serializer.fromJson<double>(json['accuracyM']),
       recordedAtMs: serializer.fromJson<int>(json['recordedAtMs']),
+      latG: serializer.fromJson<double?>(json['latG']),
+      lonG: serializer.fromJson<double?>(json['lonG']),
+      leanDeg: serializer.fromJson<double?>(json['leanDeg']),
+      lapIndex: serializer.fromJson<int?>(json['lapIndex']),
     );
   }
   @override
@@ -3515,6 +3631,10 @@ class RoutePointRow extends DataClass implements Insertable<RoutePointRow> {
       'headingDeg': serializer.toJson<double>(headingDeg),
       'accuracyM': serializer.toJson<double>(accuracyM),
       'recordedAtMs': serializer.toJson<int>(recordedAtMs),
+      'latG': serializer.toJson<double?>(latG),
+      'lonG': serializer.toJson<double?>(lonG),
+      'leanDeg': serializer.toJson<double?>(leanDeg),
+      'lapIndex': serializer.toJson<int?>(lapIndex),
     };
   }
 
@@ -3529,6 +3649,10 @@ class RoutePointRow extends DataClass implements Insertable<RoutePointRow> {
     double? headingDeg,
     double? accuracyM,
     int? recordedAtMs,
+    Value<double?> latG = const Value.absent(),
+    Value<double?> lonG = const Value.absent(),
+    Value<double?> leanDeg = const Value.absent(),
+    Value<int?> lapIndex = const Value.absent(),
   }) => RoutePointRow(
     id: id ?? this.id,
     driveId: driveId ?? this.driveId,
@@ -3540,6 +3664,10 @@ class RoutePointRow extends DataClass implements Insertable<RoutePointRow> {
     headingDeg: headingDeg ?? this.headingDeg,
     accuracyM: accuracyM ?? this.accuracyM,
     recordedAtMs: recordedAtMs ?? this.recordedAtMs,
+    latG: latG.present ? latG.value : this.latG,
+    lonG: lonG.present ? lonG.value : this.lonG,
+    leanDeg: leanDeg.present ? leanDeg.value : this.leanDeg,
+    lapIndex: lapIndex.present ? lapIndex.value : this.lapIndex,
   );
   RoutePointRow copyWithCompanion(RoutePointsCompanion data) {
     return RoutePointRow(
@@ -3557,6 +3685,10 @@ class RoutePointRow extends DataClass implements Insertable<RoutePointRow> {
       recordedAtMs: data.recordedAtMs.present
           ? data.recordedAtMs.value
           : this.recordedAtMs,
+      latG: data.latG.present ? data.latG.value : this.latG,
+      lonG: data.lonG.present ? data.lonG.value : this.lonG,
+      leanDeg: data.leanDeg.present ? data.leanDeg.value : this.leanDeg,
+      lapIndex: data.lapIndex.present ? data.lapIndex.value : this.lapIndex,
     );
   }
 
@@ -3572,7 +3704,11 @@ class RoutePointRow extends DataClass implements Insertable<RoutePointRow> {
           ..write('altitudeM: $altitudeM, ')
           ..write('headingDeg: $headingDeg, ')
           ..write('accuracyM: $accuracyM, ')
-          ..write('recordedAtMs: $recordedAtMs')
+          ..write('recordedAtMs: $recordedAtMs, ')
+          ..write('latG: $latG, ')
+          ..write('lonG: $lonG, ')
+          ..write('leanDeg: $leanDeg, ')
+          ..write('lapIndex: $lapIndex')
           ..write(')'))
         .toString();
   }
@@ -3589,6 +3725,10 @@ class RoutePointRow extends DataClass implements Insertable<RoutePointRow> {
     headingDeg,
     accuracyM,
     recordedAtMs,
+    latG,
+    lonG,
+    leanDeg,
+    lapIndex,
   );
   @override
   bool operator ==(Object other) =>
@@ -3603,7 +3743,11 @@ class RoutePointRow extends DataClass implements Insertable<RoutePointRow> {
           other.altitudeM == this.altitudeM &&
           other.headingDeg == this.headingDeg &&
           other.accuracyM == this.accuracyM &&
-          other.recordedAtMs == this.recordedAtMs);
+          other.recordedAtMs == this.recordedAtMs &&
+          other.latG == this.latG &&
+          other.lonG == this.lonG &&
+          other.leanDeg == this.leanDeg &&
+          other.lapIndex == this.lapIndex);
 }
 
 class RoutePointsCompanion extends UpdateCompanion<RoutePointRow> {
@@ -3617,6 +3761,10 @@ class RoutePointsCompanion extends UpdateCompanion<RoutePointRow> {
   final Value<double> headingDeg;
   final Value<double> accuracyM;
   final Value<int> recordedAtMs;
+  final Value<double?> latG;
+  final Value<double?> lonG;
+  final Value<double?> leanDeg;
+  final Value<int?> lapIndex;
   const RoutePointsCompanion({
     this.id = const Value.absent(),
     this.driveId = const Value.absent(),
@@ -3628,6 +3776,10 @@ class RoutePointsCompanion extends UpdateCompanion<RoutePointRow> {
     this.headingDeg = const Value.absent(),
     this.accuracyM = const Value.absent(),
     this.recordedAtMs = const Value.absent(),
+    this.latG = const Value.absent(),
+    this.lonG = const Value.absent(),
+    this.leanDeg = const Value.absent(),
+    this.lapIndex = const Value.absent(),
   });
   RoutePointsCompanion.insert({
     this.id = const Value.absent(),
@@ -3640,6 +3792,10 @@ class RoutePointsCompanion extends UpdateCompanion<RoutePointRow> {
     required double headingDeg,
     required double accuracyM,
     required int recordedAtMs,
+    this.latG = const Value.absent(),
+    this.lonG = const Value.absent(),
+    this.leanDeg = const Value.absent(),
+    this.lapIndex = const Value.absent(),
   }) : driveId = Value(driveId),
        seq = Value(seq),
        lat = Value(lat),
@@ -3660,6 +3816,10 @@ class RoutePointsCompanion extends UpdateCompanion<RoutePointRow> {
     Expression<double>? headingDeg,
     Expression<double>? accuracyM,
     Expression<int>? recordedAtMs,
+    Expression<double>? latG,
+    Expression<double>? lonG,
+    Expression<double>? leanDeg,
+    Expression<int>? lapIndex,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -3672,6 +3832,10 @@ class RoutePointsCompanion extends UpdateCompanion<RoutePointRow> {
       if (headingDeg != null) 'heading_deg': headingDeg,
       if (accuracyM != null) 'accuracy_m': accuracyM,
       if (recordedAtMs != null) 'recorded_at_ms': recordedAtMs,
+      if (latG != null) 'lat_g': latG,
+      if (lonG != null) 'lon_g': lonG,
+      if (leanDeg != null) 'lean_deg': leanDeg,
+      if (lapIndex != null) 'lap_index': lapIndex,
     });
   }
 
@@ -3686,6 +3850,10 @@ class RoutePointsCompanion extends UpdateCompanion<RoutePointRow> {
     Value<double>? headingDeg,
     Value<double>? accuracyM,
     Value<int>? recordedAtMs,
+    Value<double?>? latG,
+    Value<double?>? lonG,
+    Value<double?>? leanDeg,
+    Value<int?>? lapIndex,
   }) {
     return RoutePointsCompanion(
       id: id ?? this.id,
@@ -3698,6 +3866,10 @@ class RoutePointsCompanion extends UpdateCompanion<RoutePointRow> {
       headingDeg: headingDeg ?? this.headingDeg,
       accuracyM: accuracyM ?? this.accuracyM,
       recordedAtMs: recordedAtMs ?? this.recordedAtMs,
+      latG: latG ?? this.latG,
+      lonG: lonG ?? this.lonG,
+      leanDeg: leanDeg ?? this.leanDeg,
+      lapIndex: lapIndex ?? this.lapIndex,
     );
   }
 
@@ -3734,6 +3906,18 @@ class RoutePointsCompanion extends UpdateCompanion<RoutePointRow> {
     if (recordedAtMs.present) {
       map['recorded_at_ms'] = Variable<int>(recordedAtMs.value);
     }
+    if (latG.present) {
+      map['lat_g'] = Variable<double>(latG.value);
+    }
+    if (lonG.present) {
+      map['lon_g'] = Variable<double>(lonG.value);
+    }
+    if (leanDeg.present) {
+      map['lean_deg'] = Variable<double>(leanDeg.value);
+    }
+    if (lapIndex.present) {
+      map['lap_index'] = Variable<int>(lapIndex.value);
+    }
     return map;
   }
 
@@ -3749,7 +3933,11 @@ class RoutePointsCompanion extends UpdateCompanion<RoutePointRow> {
           ..write('altitudeM: $altitudeM, ')
           ..write('headingDeg: $headingDeg, ')
           ..write('accuracyM: $accuracyM, ')
-          ..write('recordedAtMs: $recordedAtMs')
+          ..write('recordedAtMs: $recordedAtMs, ')
+          ..write('latG: $latG, ')
+          ..write('lonG: $lonG, ')
+          ..write('leanDeg: $leanDeg, ')
+          ..write('lapIndex: $lapIndex')
           ..write(')'))
         .toString();
   }
@@ -5727,6 +5915,10 @@ typedef $$RoutePointsTableCreateCompanionBuilder =
       required double headingDeg,
       required double accuracyM,
       required int recordedAtMs,
+      Value<double?> latG,
+      Value<double?> lonG,
+      Value<double?> leanDeg,
+      Value<int?> lapIndex,
     });
 typedef $$RoutePointsTableUpdateCompanionBuilder =
     RoutePointsCompanion Function({
@@ -5740,6 +5932,10 @@ typedef $$RoutePointsTableUpdateCompanionBuilder =
       Value<double> headingDeg,
       Value<double> accuracyM,
       Value<int> recordedAtMs,
+      Value<double?> latG,
+      Value<double?> lonG,
+      Value<double?> leanDeg,
+      Value<int?> lapIndex,
     });
 
 class $$RoutePointsTableFilterComposer
@@ -5798,6 +5994,26 @@ class $$RoutePointsTableFilterComposer
 
   ColumnFilters<int> get recordedAtMs => $composableBuilder(
     column: $table.recordedAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get latG => $composableBuilder(
+    column: $table.latG,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get lonG => $composableBuilder(
+    column: $table.lonG,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get leanDeg => $composableBuilder(
+    column: $table.leanDeg,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get lapIndex => $composableBuilder(
+    column: $table.lapIndex,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -5860,6 +6076,26 @@ class $$RoutePointsTableOrderingComposer
     column: $table.recordedAtMs,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<double> get latG => $composableBuilder(
+    column: $table.latG,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get lonG => $composableBuilder(
+    column: $table.lonG,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get leanDeg => $composableBuilder(
+    column: $table.leanDeg,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get lapIndex => $composableBuilder(
+    column: $table.lapIndex,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$RoutePointsTableAnnotationComposer
@@ -5904,6 +6140,18 @@ class $$RoutePointsTableAnnotationComposer
     column: $table.recordedAtMs,
     builder: (column) => column,
   );
+
+  GeneratedColumn<double> get latG =>
+      $composableBuilder(column: $table.latG, builder: (column) => column);
+
+  GeneratedColumn<double> get lonG =>
+      $composableBuilder(column: $table.lonG, builder: (column) => column);
+
+  GeneratedColumn<double> get leanDeg =>
+      $composableBuilder(column: $table.leanDeg, builder: (column) => column);
+
+  GeneratedColumn<int> get lapIndex =>
+      $composableBuilder(column: $table.lapIndex, builder: (column) => column);
 }
 
 class $$RoutePointsTableTableManager
@@ -5947,6 +6195,10 @@ class $$RoutePointsTableTableManager
                 Value<double> headingDeg = const Value.absent(),
                 Value<double> accuracyM = const Value.absent(),
                 Value<int> recordedAtMs = const Value.absent(),
+                Value<double?> latG = const Value.absent(),
+                Value<double?> lonG = const Value.absent(),
+                Value<double?> leanDeg = const Value.absent(),
+                Value<int?> lapIndex = const Value.absent(),
               }) => RoutePointsCompanion(
                 id: id,
                 driveId: driveId,
@@ -5958,6 +6210,10 @@ class $$RoutePointsTableTableManager
                 headingDeg: headingDeg,
                 accuracyM: accuracyM,
                 recordedAtMs: recordedAtMs,
+                latG: latG,
+                lonG: lonG,
+                leanDeg: leanDeg,
+                lapIndex: lapIndex,
               ),
           createCompanionCallback:
               ({
@@ -5971,6 +6227,10 @@ class $$RoutePointsTableTableManager
                 required double headingDeg,
                 required double accuracyM,
                 required int recordedAtMs,
+                Value<double?> latG = const Value.absent(),
+                Value<double?> lonG = const Value.absent(),
+                Value<double?> leanDeg = const Value.absent(),
+                Value<int?> lapIndex = const Value.absent(),
               }) => RoutePointsCompanion.insert(
                 id: id,
                 driveId: driveId,
@@ -5982,6 +6242,10 @@ class $$RoutePointsTableTableManager
                 headingDeg: headingDeg,
                 accuracyM: accuracyM,
                 recordedAtMs: recordedAtMs,
+                latG: latG,
+                lonG: lonG,
+                leanDeg: leanDeg,
+                lapIndex: lapIndex,
               ),
           withReferenceMapper: (p0) => p0
               .map(

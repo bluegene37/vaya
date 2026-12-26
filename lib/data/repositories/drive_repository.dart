@@ -242,6 +242,30 @@ class DriveRepository {
     return _db.drivesDao.softDeleteDrive(driveId, queueSync: !_isGuest);
   }
 
+  // Gene - Dec, 26, 2026: persist an imported GPX drive and its raw trackpoints
+  Future<DriveRecord> saveImportedDrive({
+    required String gpxXml,
+    String? vehicleId,
+    String? fallbackTitle,
+    DriveMode mode = DriveMode.roadCruise,
+  }) async {
+    final driveId = _uuid.v4();
+    final imported = GeoMath.importGpxToDrive(
+      gpxXml,
+      userId: _userId,
+      driveId: driveId,
+      vehicleId: vehicleId,
+      fallbackTitle: fallbackTitle,
+      mode: mode,
+    );
+    final record = imported.drive.copyWith(
+      syncState: _isGuest ? SyncState.localOnly : SyncState.pending,
+    );
+    await _db.routePointsDao.insertBatch(driveId, imported.rawPoints);
+    await _db.drivesDao.upsertDrive(record, queueSync: !_isGuest);
+    return record;
+  }
+
   /// Creates a sample garage car (if none exists) and a realistic canyon drive
   /// so users can preview maps, telemetry charts, and brag cards immediately.
   Future<DriveRecord> seedSampleDrive() async {

@@ -239,4 +239,83 @@ void main() {
     expect(cloudDrives.length, 1);
     expect(outbox.length, 2);
   });
+
+  // Gene - Dec, 26, 2026: verify IMU/lap columns persist in Drift v3 and TelemetrySample stays backward compatible
+  test('route points persist optional IMU and lap fields and TelemetrySample JSON omits nulls', () async {
+    final now = DateTime.utc(2026, 12, 26, 10, 0);
+    expect(db.schemaVersion, 3);
+
+    await db.routePointsDao.insertBatch('d_imu', [
+      RoutePointData(
+        seq: 0,
+        lat: 34.2368,
+        lng: -118.1765,
+        speedMps: 32.5,
+        altitudeM: 610.0,
+        headingDeg: 45.0,
+        accuracyM: 4.0,
+        recordedAtMs: now.millisecondsSinceEpoch,
+        latG: 0.72,
+        lonG: -0.48,
+        leanDeg: 34.5,
+        lapIndex: 2,
+      ),
+      RoutePointData(
+        seq: 1,
+        lat: 34.2370,
+        lng: -118.1760,
+        speedMps: 34.0,
+        altitudeM: 612.0,
+        headingDeg: 46.0,
+        accuracyM: 4.0,
+        recordedAtMs: now.millisecondsSinceEpoch + 1000,
+      ),
+    ]);
+
+    final loaded = await db.routePointsDao.getForDrive('d_imu');
+    expect(loaded.length, 2);
+    expect(loaded[0].latG, closeTo(0.72, 1e-6));
+    expect(loaded[0].lonG, closeTo(-0.48, 1e-6));
+    expect(loaded[0].leanDeg, closeTo(34.5, 1e-6));
+    expect(loaded[0].lapIndex, 2);
+    expect(loaded[1].latG, isNull);
+    expect(loaded[1].lonG, isNull);
+    expect(loaded[1].leanDeg, isNull);
+    expect(loaded[1].lapIndex, isNull);
+
+    final withImu = const TelemetrySample(
+      lat: 34.2368,
+      lng: -118.1765,
+      speedMps: 32.5,
+      altitudeM: 610.0,
+      distanceFromStartM: 120.0,
+      elapsedSec: 12,
+      latG: 0.72,
+      lonG: -0.48,
+      leanDeg: 34.5,
+      lapIndex: 2,
+    );
+    final jsonWith = withImu.toJson();
+    expect(jsonWith['gx'], 0.72);
+    expect(jsonWith['gy'], -0.48);
+    expect(jsonWith['lean'], 34.5);
+    expect(jsonWith['lap'], 2);
+    expect(TelemetrySample.fromJson(jsonWith), withImu);
+
+    // Legacy JSON without IMU/lap keys must still decode cleanly.
+    final legacy = const TelemetrySample(
+      lat: 34.0,
+      lng: -118.0,
+      speedMps: 20.0,
+      altitudeM: 100.0,
+      distanceFromStartM: 50.0,
+      elapsedSec: 5,
+    );
+    final jsonLegacy = legacy.toJson();
+    expect(jsonLegacy.containsKey('gx'), isFalse);
+    expect(jsonLegacy.containsKey('gy'), isFalse);
+    expect(jsonLegacy.containsKey('lean'), isFalse);
+    expect(jsonLegacy.containsKey('lap'), isFalse);
+    expect(TelemetrySample.fromJson(jsonLegacy), legacy);
+  });
 }

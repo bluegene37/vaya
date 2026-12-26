@@ -80,4 +80,37 @@ abstract final class UnitsFormatter {
     final safe = g.isFinite ? g.abs() : 0.0;
     return '${safe.toStringAsFixed(2)}G';
   }
+
+  // Gene - Dec, 26, 2026: add lap time, delta, lean angle, and braking distance formatters
+  static String formatLapTime(double totalSeconds) {
+    final safe = (!totalSeconds.isFinite || totalSeconds < 0) ? 0.0 : totalSeconds;
+    final mins = safe ~/ 60;
+    final rem = safe - mins * 60;
+    final wholeSec = rem.floor();
+    final hundredths = ((rem - wholeSec) * 100).round().clamp(0, 99);
+    if (mins > 0) {
+      return '$mins:${wholeSec.toString().padLeft(2, '0')}.'
+          '${hundredths.toString().padLeft(2, '0')}';
+    }
+    return '$wholeSec.${hundredths.toString().padLeft(2, '0')}s';
+  }
+
+  static String formatDeltaSec(double deltaSec) {
+    final safe = deltaSec.isFinite ? deltaSec : 0.0;
+    final sign = safe > 0.005 ? '+' : (safe < -0.005 ? '-' : '');
+    return '$sign${safe.abs().toStringAsFixed(2)}s';
+  }
+
+  static String formatLeanAngle(double deg) {
+    final safe = deg.isFinite ? deg.abs() : 0.0;
+    return '${safe.round()}°';
+  }
+
+  static String formatShortDistance(double meters, UnitSystem unit) {
+    final safe = (!meters.isFinite || meters < 0) ? 0.0 : meters;
+    if (unit == UnitSystem.metric) {
+      return '${safe.round()} m';
+    }
+    return '${(safe * 3.28084).round()} ft';
+  }
 }

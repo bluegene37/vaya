@@ -2,7 +2,20 @@ import 'dart:collection';
 import 'dart:math' as math;
 import 'package:latlong2/latlong.dart';
 import 'package:vaya/domain/models/drive.dart';
+// Gene - Dec, 26, 2026: import enums for GPX drive import defaults
+import 'package:vaya/domain/models/enums.dart';
 import 'package:xml/xml.dart';
+
+// Gene - Dec, 26, 2026: result wrapper for GPX 1.1 drive import
+class ImportedGpxResult {
+  const ImportedGpxResult({
+    required this.drive,
+    required this.rawPoints,
+  });
+
+  final DriveRecord drive;
+  final List<RoutePointData> rawPoints;
+}
 
 class GpsFilterResult {
   const GpsFilterResult({
@@ -427,6 +440,53 @@ abstract final class GeoMath {
       cumulative.add(cumulative.last + seg);
     }
 
+    // Gene - Dec, 26, 2026: preserve IMU G-force, lean angle, and lap markers when downsampling
+    if (total <= maxSamples) {
+      return [
+        for (var i = 0; i < total; i++)
+          TelemetrySample(
+            lat: points[i].lat,
+            lng: points[i].lng,
+            speedMps: math.max(0, points[i].speedMps),
+            altitudeM: points[i].altitudeM,
+            distanceFromStartM: cumulative[i],
+            elapsedSec: math.max(
+              0,
+              ((points[i].recordedAtMs - startMs) / 1000).round(),
+            ),
+            latG: points[i].latG,
+            lonG: points[i].lonG,
+            leanDeg: points[i].leanDeg,
+            lapIndex: points[i].lapIndex,
+          ),
+      ];
+    }
+
+    final samples = <TelemetrySample>[];
+    final step = (total - 1) / (maxSamples - 1);
+    var lastIndex = -1;
+    for (var s = 0; s < maxSamples; s++) {
+      final idx = s == maxSamples - 1 ? total - 1 : (s * step).round();
+      if (idx == lastIndex) continue;
+      lastIndex = idx;
+      final p = points[idx];
+      samples.add(
+        TelemetrySample(
+          lat: p.lat,
+          lng: p.lng,
+          speedMps: math.max(0, p.speedMps),
+          altitudeM: p.altitudeM,
+          distanceFromStartM: cumulative[idx],
+          elapsedSec: math.max(0, ((p.recordedAtMs - startMs) / 1000).round()),
+          latG: p.latG,
+          lonG: p.lonG,
+          leanDeg: p.leanDeg,
+          lapIndex: p.lapIndex,
+        ),
+      );
+    }
+    return samples;
+    /*
     if (total <= maxSamples) {
       return [
         for (var i = 0; i < total; i++)
@@ -464,6 +524,7 @@ abstract final class GeoMath {
       );
     }
     return samples;
+    */
   }
 
   static String encodePolyline(List<LatLng> points) {
@@ -644,6 +705,220 @@ abstract final class GeoMath {
       },
     );
     return builder.buildDocument().toXmlString(pretty: true);
+  }
+
+  // Gene - Dec, 26, 2026: parse GPX 1.1 tracks into a DriveRecord and raw RoutePointData list
+  static ImportedGpxResult importGpxToDrive(
+    String gpxXml, {
+    required String userId,
+    String? driveId,
+    String? vehicleId,
+    String? fallbackTitle,
+    DriveMode mode = DriveMode.roadCruise,
+  }) {
+    if (gpxXml.trim().isEmpty) {
+      throw const FormatException('GPX content is empty.');
+    }
+
+    final XmlDocument doc;
+    try {
+      doc = XmlDocument.parse(gpxXml);
+    } catch (_) {
+      throw const FormatException(
+        'Could not parse GPX file. Make sure it is valid GPX 1.1 XML.',
+      );
+    }
+
+    String? findFirstText(String localName) {
+      for (final el in doc.descendants.whereType<XmlElement>()) {
+        if (el.name.local == localName) {
+          final txt = el.innerText.trim();
+          if (txt.isNotEmpty) return txt;
+        }
+      }
+      return null;
+    }
+
+    final title = findFirstText('name') ?? fallbackTitle ?? 'Imported GPX Run';
+    final notes = findFirstText('desc');
+    final trkpts = doc.descendants
+        .whereType<XmlElement>()
+        .where((e) => e.name.local == 'trkpt')
+        .toList();
+
+    final parsed = <({
+      double lat,
+      double lng,
+      double alt,
+      int? timeMs,
+      double? explicitSpeed,
+    })>[];
+
+    for (final pt in trkpts) {
+      final lat = double.tryParse(pt.getAttribute('lat') ?? '');
+      final lng = double.tryParse(pt.getAttribute('lon') ?? '');
+      if (lat == null ||
+          lng == null ||
+          !lat.isFinite ||
+          !lng.isFinite ||
+          lat.abs() > 90.0 ||
+          lng.abs() > 180.0 ||
+          (lat == 0.0 && lng == 0.0)) {
+        continue;
+      }
+
+      double alt = 0.0;
+      int? timeMs;
+      double? explicitSpeed;
+      for (final child in pt.descendants.whereType<XmlElement>()) {
+        switch (child.name.local) {
+          case 'ele':
+            final v = double.tryParse(child.innerText.trim());
+            if (v != null && v.isFinite) alt = v;
+            break;
+          case 'time':
+            final dt = DateTime.tryParse(child.innerText.trim());
+            if (dt != null) timeMs = dt.toUtc().millisecondsSinceEpoch;
+            break;
+          case 'speed':
+            final v = double.tryParse(child.innerText.trim());
+            if (v != null && v.isFinite && v >= 0) explicitSpeed = v;
+            break;
+        }
+      }
+
+      parsed.add((
+        lat: lat,
+        lng: lng,
+        alt: alt,
+        timeMs: timeMs,
+        explicitSpeed: explicitSpeed,
+      ));
+    }
+
+    if (parsed.length < 2) {
+      throw const FormatException(
+        'GPX file needs at least 2 valid trackpoints to import.',
+      );
+    }
+
+    final fallbackStartMs = DateTime.now().toUtc().millisecondsSinceEpoch;
+    final rawPoints = <RoutePointData>[];
+    var totalDistM = 0.0;
+    var maxSpeedMps = 0.0;
+    var maxAltM = parsed.first.alt;
+    var movingSec = 0.0;
+
+    for (var i = 0; i < parsed.length; i++) {
+      final item = parsed[i];
+      final recordedAtMs = item.timeMs ?? (fallbackStartMs + i * 1000);
+      var headingDeg = 0.0;
+      var speedMps = item.explicitSpeed ?? 0.0;
+
+      if (i > 0) {
+        final prev = rawPoints.last;
+        final segDist = haversineMeters(prev.lat, prev.lng, item.lat, item.lng);
+        totalDistM += segDist;
+        final dtSec = (recordedAtMs - prev.recordedAtMs) / 1000.0;
+        if (item.explicitSpeed == null && dtSec > 0.1) {
+          speedMps = (segDist / dtSec).clamp(0.0, 115.0);
+        }
+        if (segDist > 0.2) {
+          final phi1 = _toRad(prev.lat);
+          final phi2 = _toRad(item.lat);
+          final dLambda = _toRad(item.lng - prev.lng);
+          final y = math.sin(dLambda) * math.cos(phi2);
+          final x = math.cos(phi1) * math.sin(phi2) -
+              math.sin(phi1) * math.cos(phi2) * math.cos(dLambda);
+          headingDeg = (math.atan2(y, x) * 180.0 / math.pi + 360.0) % 360.0;
+        }
+        if (speedMps >= 1.0 && dtSec > 0) {
+          movingSec += dtSec;
+        }
+      }
+
+      if (speedMps > maxSpeedMps) maxSpeedMps = speedMps;
+      if (item.alt > maxAltM) maxAltM = item.alt;
+
+      rawPoints.add(
+        RoutePointData(
+          seq: i,
+          lat: item.lat,
+          lng: item.lng,
+          speedMps: speedMps,
+          altitudeM: item.alt,
+          headingDeg: headingDeg,
+          accuracyM: 5.0,
+          recordedAtMs: recordedAtMs,
+        ),
+      );
+    }
+
+    // Backfill point 0 speed if inferred from point 1.
+    if (rawPoints.length >= 2 &&
+        parsed.first.explicitSpeed == null &&
+        rawPoints.first.speedMps == 0.0 &&
+        rawPoints[1].speedMps > 0.0) {
+      rawPoints[0] = rawPoints[0].copyWith(speedMps: rawPoints[1].speedMps);
+    }
+
+    final startedAt = DateTime.fromMillisecondsSinceEpoch(
+      rawPoints.first.recordedAtMs,
+      isUtc: true,
+    );
+    final endedAt = DateTime.fromMillisecondsSinceEpoch(
+      rawPoints.last.recordedAtMs,
+      isUtc: true,
+    );
+    final durationSec = math.max(
+      1,
+      ((rawPoints.last.recordedAtMs - rawPoints.first.recordedAtMs) / 1000)
+          .round(),
+    );
+    final effectiveMovingSec =
+        movingSec >= 1.0 ? movingSec.round() : durationSec;
+    final avgSpeedMps = effectiveMovingSec > 0
+        ? totalDistM / effectiveMovingSec
+        : 0.0;
+    final elevationGainM = computeElevationGain(rawPoints);
+    final simplified = douglasPeuckerSimplify(
+      [for (final p in rawPoints) LatLng(p.lat, p.lng)],
+      5.0,
+    );
+    final polyline = encodePolyline(simplified);
+    final samples = downsampleTelemetry(rawPoints, maxSamples: 350);
+    final now = DateTime.now().toUtc();
+
+    final drive = DriveRecord(
+      id: driveId ?? 'gpx_${now.microsecondsSinceEpoch}',
+      userId: userId,
+      vehicleId: vehicleId,
+      title: title.length > 120 ? title.substring(0, 120) : title,
+      notes: notes,
+      mode: mode,
+      visibility: DriveVisibility.private,
+      isRecording: false,
+      startedAt: startedAt,
+      endedAt: endedAt,
+      distanceMeters: totalDistM,
+      durationSec: durationSec,
+      movingDurationSec: effectiveMovingSec,
+      maxSpeedMps: maxSpeedMps,
+      avgSpeedMps: avgSpeedMps,
+      elevationGainM: elevationGainM,
+      maxAltitudeM: maxAltM,
+      startLat: rawPoints.first.lat,
+      startLng: rawPoints.first.lng,
+      endLat: rawPoints.last.lat,
+      endLng: rawPoints.last.lng,
+      encodedPolyline: polyline,
+      telemetrySamples: samples,
+      syncState: SyncState.localOnly,
+      createdAt: now,
+      updatedAt: now,
+    );
+
+    return ImportedGpxResult(drive: drive, rawPoints: rawPoints);
   }
 
   /*

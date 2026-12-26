@@ -61,12 +61,15 @@ class TrackerOptions {
     this.enableDrivingEvents = true,
     this.rejectMockLocations = true,
     this.speedLimitKmh,
+    // Gene - Dec, 26, 2026: switch demo simulator between canyon twisties and 3-lap circuit
+    this.simulatedCircuit = false,
   });
 
   final bool useKalmanFilter;
   final bool enableDrivingEvents;
   final bool rejectMockLocations;
   final double? speedLimitKmh;
+  final bool simulatedCircuit;
 }
 
 abstract class LocationTrackerService {
@@ -477,11 +480,24 @@ class SimulatedDriveTrackerService implements LocationTrackerService {
   }) async* {
     _paused = false;
     _stopped = false;
+    // Gene - Dec, 26, 2026: support Track Day 3-lap circuit demo and preserve synthetic IMU fields
+    /*
     final route = DemoRouteGenerator.generateCanyonDrive(
       startedAt: DateTime.now(),
       pointCount: pointCount,
     );
+    */
+    final route = options.simulatedCircuit
+        ? DemoRouteGenerator.generateTrackCircuitDrive(
+            startedAt: DateTime.now(),
+            lapCount: 3,
+          )
+        : DemoRouteGenerator.generateCanyonDrive(
+            startedAt: DateTime.now(),
+            pointCount: pointCount,
+          );
     final baseNow = DateTime.now().millisecondsSinceEpoch;
+    final routeStartMs = route.isNotEmpty ? route.first.recordedAtMs : baseNow;
     var i = 0;
     while (i < route.length && !_stopped) {
       if (_paused) {
@@ -489,7 +505,7 @@ class SimulatedDriveTrackerService implements LocationTrackerService {
         continue;
       }
       final p = route[i];
-      final recordedAtMs = baseNow + (i * 3000);
+      final recordedAtMs = baseNow + (p.recordedAtMs - routeStartMs);
       yield RoutePointData(
         seq: i,
         lat: p.lat,
@@ -498,8 +514,11 @@ class SimulatedDriveTrackerService implements LocationTrackerService {
         altitudeM: p.altitudeM,
         headingDeg: p.headingDeg,
         accuracyM: p.accuracyM,
-        // Keep simulated timestamps monotonic in real 3s steps matching route geometry.
         recordedAtMs: recordedAtMs,
+        latG: p.latG,
+        lonG: p.lonG,
+        leanDeg: p.leanDeg,
+        lapIndex: p.lapIndex,
       );
 
       if (options.enableDrivingEvents && i > 0 && !_drivingController.isClosed) {

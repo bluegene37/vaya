@@ -165,6 +165,8 @@ abstract final class DbMappers {
     );
   }
 
+  // Gene - Dec, 26, 2026: map nullable IMU G-force, lean angle, and lap columns on route points
+  /*
   static RoutePointData routePointToDomain(RoutePointRow row) {
     return RoutePointData(
       seq: row.seq,
@@ -192,6 +194,44 @@ abstract final class DbMappers {
       headingDeg: point.headingDeg,
       accuracyM: point.accuracyM,
       recordedAtMs: point.recordedAtMs,
+    );
+  }
+  */
+  static RoutePointData routePointToDomain(RoutePointRow row) {
+    return RoutePointData(
+      seq: row.seq,
+      lat: row.lat,
+      lng: row.lng,
+      speedMps: row.speedMps,
+      altitudeM: row.altitudeM,
+      headingDeg: row.headingDeg,
+      accuracyM: row.accuracyM,
+      recordedAtMs: row.recordedAtMs,
+      latG: row.latG,
+      lonG: row.lonG,
+      leanDeg: row.leanDeg,
+      lapIndex: row.lapIndex,
+    );
+  }
+
+  static RoutePointsCompanion routePointToCompanion(
+    String driveId,
+    RoutePointData point,
+  ) {
+    return RoutePointsCompanion.insert(
+      driveId: driveId,
+      seq: point.seq,
+      lat: point.lat,
+      lng: point.lng,
+      speedMps: point.speedMps,
+      altitudeM: point.altitudeM,
+      headingDeg: point.headingDeg,
+      accuracyM: point.accuracyM,
+      recordedAtMs: point.recordedAtMs,
+      latG: Value(point.latG),
+      lonG: Value(point.lonG),
+      leanDeg: Value(point.leanDeg),
+      lapIndex: Value(point.lapIndex),
     );
   }
 }

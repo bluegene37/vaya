@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:vaya/domain/models/enums.dart';
 
+// Gene - Dec, 26, 2026: add optional IMU G-force, lean angle, and lap fields to TelemetrySample
+/*
 @immutable
 class TelemetrySample {
   const TelemetrySample({
@@ -66,6 +68,97 @@ class TelemetrySample {
         distanceFromStartM,
         elapsedSec,
       );
+*/
+@immutable
+class TelemetrySample {
+  const TelemetrySample({
+    required this.lat,
+    required this.lng,
+    required this.speedMps,
+    required this.altitudeM,
+    required this.distanceFromStartM,
+    required this.elapsedSec,
+    this.latG,
+    this.lonG,
+    this.leanDeg,
+    this.lapIndex,
+  });
+
+  final double lat;
+  final double lng;
+  final double speedMps;
+  final double altitudeM;
+  final double distanceFromStartM;
+  final int elapsedSec;
+  final double? latG;
+  final double? lonG;
+  final double? leanDeg;
+  final int? lapIndex;
+
+  Map<String, dynamic> toJson() => {
+        'lat': double.parse(lat.toStringAsFixed(6)),
+        'lng': double.parse(lng.toStringAsFixed(6)),
+        'spd': double.parse(speedMps.toStringAsFixed(2)),
+        'alt': double.parse(altitudeM.toStringAsFixed(1)),
+        'dst': double.parse(distanceFromStartM.toStringAsFixed(1)),
+        't': elapsedSec,
+        if (latG != null && latG!.isFinite)
+          'gx': double.parse(latG!.toStringAsFixed(2)),
+        if (lonG != null && lonG!.isFinite)
+          'gy': double.parse(lonG!.toStringAsFixed(2)),
+        if (leanDeg != null && leanDeg!.isFinite)
+          'lean': double.parse(leanDeg!.toStringAsFixed(1)),
+        if (lapIndex != null) 'lap': lapIndex,
+      };
+
+  factory TelemetrySample.fromJson(Map<String, dynamic> json) {
+    return TelemetrySample(
+      lat: (json['lat'] as num?)?.toDouble() ?? 0,
+      lng: (json['lng'] as num?)?.toDouble() ?? 0,
+      speedMps: (json['spd'] as num?)?.toDouble() ?? 0,
+      altitudeM: (json['alt'] as num?)?.toDouble() ?? 0,
+      distanceFromStartM: (json['dst'] as num?)?.toDouble() ?? 0,
+      elapsedSec: (json['t'] as num?)?.toInt() ?? 0,
+      latG: (json['gx'] as num?)?.toDouble(),
+      lonG: (json['gy'] as num?)?.toDouble(),
+      leanDeg: (json['lean'] as num?)?.toDouble(),
+      lapIndex: (json['lap'] as num?)?.toInt(),
+    );
+  }
+
+  static String encodeList(List<TelemetrySample> samples) {
+    return jsonEncode(samples.map((e) => e.toJson()).toList());
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        other is TelemetrySample &&
+            other.lat == lat &&
+            other.lng == lng &&
+            other.speedMps == speedMps &&
+            other.altitudeM == altitudeM &&
+            other.distanceFromStartM == distanceFromStartM &&
+            other.elapsedSec == elapsedSec &&
+            other.latG == latG &&
+            other.lonG == lonG &&
+            other.leanDeg == leanDeg &&
+            other.lapIndex == lapIndex;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        lat,
+        lng,
+        speedMps,
+        altitudeM,
+        distanceFromStartM,
+        elapsedSec,
+        latG,
+        lonG,
+        leanDeg,
+        lapIndex,
+      );
 
   static List<TelemetrySample> decodeList(String? raw) {
     if (raw == null || raw.isEmpty) return const [];
@@ -81,6 +174,8 @@ class TelemetrySample {
   }
 }
 
+// Gene - Dec, 26, 2026: add optional IMU G-force, lean angle, and lap fields to RoutePointData
+/*
 @immutable
 class RoutePointData {
   const RoutePointData({
@@ -130,6 +225,103 @@ class RoutePointData {
         headingDeg,
         accuracyM,
         recordedAtMs,
+      );
+}
+*/
+@immutable
+class RoutePointData {
+  const RoutePointData({
+    required this.seq,
+    required this.lat,
+    required this.lng,
+    required this.speedMps,
+    required this.altitudeM,
+    required this.headingDeg,
+    required this.accuracyM,
+    required this.recordedAtMs,
+    this.latG,
+    this.lonG,
+    this.leanDeg,
+    this.lapIndex,
+  });
+
+  final int seq;
+  final double lat;
+  final double lng;
+  final double speedMps;
+  final double altitudeM;
+  final double headingDeg;
+  final double accuracyM;
+  final int recordedAtMs;
+  final double? latG;
+  final double? lonG;
+  final double? leanDeg;
+  final int? lapIndex;
+
+  DateTime get timestamp => DateTime.fromMillisecondsSinceEpoch(recordedAtMs);
+
+  RoutePointData copyWith({
+    int? seq,
+    double? lat,
+    double? lng,
+    double? speedMps,
+    double? altitudeM,
+    double? headingDeg,
+    double? accuracyM,
+    int? recordedAtMs,
+    double? latG,
+    double? lonG,
+    double? leanDeg,
+    int? lapIndex,
+  }) {
+    return RoutePointData(
+      seq: seq ?? this.seq,
+      lat: lat ?? this.lat,
+      lng: lng ?? this.lng,
+      speedMps: speedMps ?? this.speedMps,
+      altitudeM: altitudeM ?? this.altitudeM,
+      headingDeg: headingDeg ?? this.headingDeg,
+      accuracyM: accuracyM ?? this.accuracyM,
+      recordedAtMs: recordedAtMs ?? this.recordedAtMs,
+      latG: latG ?? this.latG,
+      lonG: lonG ?? this.lonG,
+      leanDeg: leanDeg ?? this.leanDeg,
+      lapIndex: lapIndex ?? this.lapIndex,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        other is RoutePointData &&
+            other.seq == seq &&
+            other.lat == lat &&
+            other.lng == lng &&
+            other.speedMps == speedMps &&
+            other.altitudeM == altitudeM &&
+            other.headingDeg == headingDeg &&
+            other.accuracyM == accuracyM &&
+            other.recordedAtMs == recordedAtMs &&
+            other.latG == latG &&
+            other.lonG == lonG &&
+            other.leanDeg == leanDeg &&
+            other.lapIndex == lapIndex;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        seq,
+        lat,
+        lng,
+        speedMps,
+        altitudeM,
+        headingDeg,
+        accuracyM,
+        recordedAtMs,
+        latG,
+        lonG,
+        leanDeg,
+        lapIndex,
       );
 }
 

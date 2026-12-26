@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:vaya/core/providers/settings_providers.dart';
 import 'package:vaya/core/theme/vaya_theme.dart';
+// Gene - Dec, 26, 2026: compute per-vehicle sprint, G-force, and lean PRs on VehicleDetailScreen
+import 'package:vaya/core/utils/drive_telemetry_analyzer.dart';
 // Gene - Dec, 25, 2026: sanitize vehicle detail stream errors
 import 'package:vaya/core/utils/error_mapper.dart';
 import 'package:vaya/core/utils/units_formatter.dart';
@@ -16,6 +18,8 @@ import 'package:vaya/core/widgets/status_badge.dart';
 import 'package:vaya/data/repositories/drive_repository.dart';
 import 'package:vaya/data/repositories/vehicle_repository.dart';
 import 'package:vaya/domain/models/drive.dart';
+// Gene - Dec, 26, 2026: import UnitSystem enum for per-vehicle PR formatting
+import 'package:vaya/domain/models/enums.dart';
 import 'package:vaya/features/garage/providers/garage_providers.dart';
 import 'package:vaya/features/garage/widgets/vehicle_avatar.dart';
 import 'package:vaya/features/recorder/providers/recorder_notifier.dart';
@@ -245,6 +249,14 @@ class VehicleDetailScreen extends ConsumerWidget {
                 // accentColor: VayaColors.speedPeak,
                 accentColor: semantic.peak,
               ),
+              // Gene - Dec, 26, 2026: per-vehicle benchmark PRs (0-100/0-60, 1/4 mile, peak G, peak lean)
+              if ((drivesAsync.value ?? const []).isNotEmpty) ...[
+                const SizedBox(height: 12),
+                _VehiclePrSummaryCard(
+                  drives: drivesAsync.value!,
+                  unit: unit,
+                ),
+              ],
               if (v.mods.isNotEmpty) ...[
                 const SizedBox(height: 20),
                 Text(
@@ -328,6 +340,139 @@ class VehicleDetailScreen extends ConsumerWidget {
           ),
         );
       },
+    );
+  }
+}
+
+// Gene - Dec, 26, 2026: vehicle-scoped PR summary aggregating best sprints, peak G, and peak lean
+class _VehiclePrSummaryCard extends StatelessWidget {
+  const _VehiclePrSummaryCard({
+    required this.drives,
+    required this.unit,
+  });
+
+  final List<DriveRecord> drives;
+  final UnitSystem unit;
+
+  @override
+  Widget build(BuildContext context) {
+    double? bestSprint;
+    double? bestQuarter;
+    var bestG = 0.0;
+    var bestLean = 0.0;
+
+    for (final d in drives) {
+      final a = DriveTelemetryAnalyzer.analyze(
+        rawPoints: const [],
+        fallbackSamples: d.telemetrySamples,
+        unit: unit,
+      );
+      final s = unit == UnitSystem.metric
+          ? a.zeroToHundredKmh?.durationSec
+          : a.zeroToSixtyMph?.durationSec;
+      if (s != null && (bestSprint == null || s < bestSprint)) {
+        bestSprint = s;
+      }
+      final q = a.quarterMile?.durationSec;
+      if (q != null && (bestQuarter == null || q < bestQuarter)) {
+        bestQuarter = q;
+      }
+      if (a.maxCombinedG > bestG) bestG = a.maxCombinedG;
+      if (a.maxLeanDeg > bestLean) bestLean = a.maxLeanDeg;
+    }
+
+    final semantic = VayaSemanticColors.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+
+    return NeuSurface(
+      style: NeuStyle.raised,
+      borderRadius: 16,
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Vehicle PR Benchmarks',
+            style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              _PrMiniCell(
+                label: unit == UnitSystem.metric ? 'BEST 0-100' : 'BEST 0-60',
+                value: bestSprint != null
+                    ? '${bestSprint.toStringAsFixed(1)}s'
+                    : '--',
+                accent: semantic.emerald,
+              ),
+              _PrMiniCell(
+                label: 'BEST 1/4 MI',
+                value: bestQuarter != null
+                    ? '${bestQuarter.toStringAsFixed(1)}s'
+                    : '--',
+                accent: semantic.cobalt,
+              ),
+              _PrMiniCell(
+                label: 'PEAK G',
+                value: bestG > 0.05 ? UnitsFormatter.formatGForce(bestG) : '--',
+                accent: semantic.peak,
+              ),
+              _PrMiniCell(
+                label: 'PEAK LEAN',
+                value: bestLean >= 1.5
+                    ? UnitsFormatter.formatLeanAngle(bestLean)
+                    : '--',
+                accent: scheme.onSurface,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PrMiniCell extends StatelessWidget {
+  const _PrMiniCell({
+    required this.label,
+    required this.value,
+    required this.accent,
+  });
+
+  final String label;
+  final String value;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    return Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: textTheme.labelSmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+              fontSize: 9.5,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            style: VayaTypography.tabularStyle(
+              textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w800,
+                color: accent,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

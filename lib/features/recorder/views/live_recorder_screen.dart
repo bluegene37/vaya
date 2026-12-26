@@ -21,6 +21,11 @@ import 'package:vaya/domain/models/enums.dart';
 import 'package:vaya/domain/models/vehicle.dart';
 import 'package:vaya/features/garage/providers/garage_providers.dart';
 import 'package:vaya/features/recorder/providers/recorder_notifier.dart';
+// Gene - Dec, 26, 2026: import G-Ball, Lean Angle, Lap Delta, and Landscape Mount HUD widgets
+import 'package:vaya/features/recorder/widgets/g_force_ball_gauge.dart';
+import 'package:vaya/features/recorder/widgets/landscape_mount_hud.dart';
+import 'package:vaya/features/recorder/widgets/lap_timer_hud_strip.dart';
+import 'package:vaya/features/recorder/widgets/lean_angle_gauge.dart';
 import 'package:vaya/features/recorder/widgets/save_drive_sheet.dart';
 import 'package:vaya/features/recorder/widgets/speedometer_gauge.dart';
 
@@ -34,6 +39,9 @@ class LiveRecorderScreen extends ConsumerStatefulWidget {
 class _LiveRecorderScreenState extends ConsumerState<LiveRecorderScreen> {
   final MapController _mapController = MapController();
   bool _followLocation = true;
+  // Gene - Dec, 26, 2026: track manual G-Ball/Lean toggle and landscape auto-HUD dismissal
+  bool? _preferLeanOverride;
+  bool _dismissedAutoLandscape = false;
 
   @override
   void initState() {
@@ -83,6 +91,8 @@ class _LiveRecorderScreenState extends ConsumerState<LiveRecorderScreen> {
     return false;
   }
 
+  // Gene - Dec, 26, 2026: support Canyon Twisties and 3-lap Track Day Circuit simulator picker
+  /*
   Future<void> _start({required bool simulated}) async {
     if (!simulated) {
       final ok = await _ensureSafetyPrompt();
@@ -91,6 +101,60 @@ class _LiveRecorderScreenState extends ConsumerState<LiveRecorderScreen> {
     await ref
         .read(recorderProvider.notifier)
         .startRecording(simulated: simulated);
+  }
+  */
+  Future<void> _start({
+    required bool simulated,
+    bool simulatedCircuit = false,
+  }) async {
+    if (!simulated) {
+      final ok = await _ensureSafetyPrompt();
+      if (!ok) return;
+    }
+    setState(() => _dismissedAutoLandscape = false);
+    await ref.read(recorderProvider.notifier).startRecording(
+          simulated: simulated,
+          simulatedCircuit: simulatedCircuit,
+        );
+  }
+
+  Future<void> _pickDemoScenario() async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const ListTile(
+              title: Text(
+                'Choose Demo Simulator',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              subtitle: Text('Test live telemetry indoors without driving'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.alt_route_rounded),
+              title: const Text('Canyon Twisties Run'),
+              subtitle: const Text(
+                'Angeles Crest hairpins, speed zones, elevation climb, and G-forces',
+              ),
+              onTap: () => Navigator.pop(ctx, 'canyon'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.flag_rounded),
+              title: const Text('Track Day Circuit (3 Laps)'),
+              subtitle: const Text(
+                'Closed circuit with auto lap timing, live delta bar, sectors, and lean',
+              ),
+              onTap: () => Navigator.pop(ctx, 'circuit'),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || choice == null) return;
+    await _start(simulated: true, simulatedCircuit: choice == 'circuit');
   }
 
   Future<void> _openSaveSheet() async {
@@ -228,6 +292,47 @@ class _LiveRecorderScreenState extends ConsumerState<LiveRecorderScreen> {
           orElse: () => garage.isNotEmpty ? garage.first : null,
         );
 
+    // Gene - Dec, 26, 2026: auto-select Lean gauge for motorcycles and show Landscape Mount HUD when active in landscape or fullscreen
+    final isMotorcycle = selectedVehicle?.vehicle.type == VehicleType.motorcycle;
+    final showLeanGauge = _preferLeanOverride ?? isMotorcycle;
+    final isLandscapeActive = state.isActive &&
+        !_dismissedAutoLandscape &&
+        MediaQuery.orientationOf(context) == Orientation.landscape &&
+        MediaQuery.sizeOf(context).height < 520;
+
+    if (state.cockpitFullscreen || isLandscapeActive) {
+      return LandscapeMountHud(
+        state: state,
+        unit: settings.unitSystem,
+        showLeanGauge: showLeanGauge,
+        vehicle: selectedVehicle?.vehicle,
+        onToggleGauge: () => setState(() => _preferLeanOverride = !showLeanGauge),
+        onCalibrateMount: () {
+          ref.read(recorderProvider.notifier).calibrateMount();
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Mount orientation zeroed.')),
+          );
+        },
+        onDropGate: () =>
+            ref.read(recorderProvider.notifier).dropManualTimingGate(),
+        onToggleMute: () =>
+            ref.read(recorderProvider.notifier).toggleCoPilotMute(),
+        onTogglePause: () {
+          final notifier = ref.read(recorderProvider.notifier);
+          if (state.status == RecorderStatus.recording) {
+            notifier.pauseRecording();
+          } else {
+            notifier.resumeRecording();
+          }
+        },
+        onFinish: _openSaveSheet,
+        onExitCockpit: () {
+          setState(() => _dismissedAutoLandscape = true);
+          ref.read(recorderProvider.notifier).setCockpitFullscreen(false);
+        },
+      );
+    }
+
     final hasPosition = state.livePoints.isNotEmpty ||
         (state.initialLat != null && state.initialLng != null);
     final latestPos = state.livePoints.isNotEmpty
@@ -270,6 +375,30 @@ class _LiveRecorderScreenState extends ConsumerState<LiveRecorderScreen> {
                   if (hasPosition)
                     MarkerLayer(
                       markers: [
+                        if (state.timingGate != null)
+                          Marker(
+                            point: LatLng(
+                              state.timingGate!.lat,
+                              state.timingGate!.lng,
+                            ),
+                            width: 28,
+                            height: 28,
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: VayaColors.solarGold,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: Colors.white,
+                                  width: 2,
+                                ),
+                              ),
+                              child: const Icon(
+                                Icons.flag_rounded,
+                                size: 14,
+                                color: Color(0xFF1D222B),
+                              ),
+                            ),
+                          ),
                         Marker(
                           point: latestPos,
                           width: 28,
@@ -589,6 +718,51 @@ class _LiveRecorderScreenState extends ConsumerState<LiveRecorderScreen> {
                             ),
                           ),
                           const SizedBox(width: 8),
+                          // Gene - Dec, 26, 2026: quick cockpit mount HUD, co-pilot mute, and G/Lean toggle controls
+                          if (state.isActive) ...[
+                            SizedBox(
+                              width: 48,
+                              height: 48,
+                              child: FloatingActionButton(
+                                heroTag: 'copilot_mute_fab',
+                                tooltip: state.isCoPilotMuted
+                                    ? 'Unmute co-pilot'
+                                    : 'Mute co-pilot',
+                                elevation: 2,
+                                onPressed: () => ref
+                                    .read(recorderProvider.notifier)
+                                    .toggleCoPilotMute(),
+                                backgroundColor: scheme.surfaceContainerHigh,
+                                child: Icon(
+                                  state.isCoPilotMuted
+                                      ? Icons.volume_off_rounded
+                                      : Icons.volume_up_rounded,
+                                  color: state.isCoPilotMuted
+                                      ? scheme.onSurfaceVariant
+                                      : scheme.primary,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            SizedBox(
+                              width: 48,
+                              height: 48,
+                              child: FloatingActionButton(
+                                heroTag: 'cockpit_hud_fab',
+                                tooltip: 'Open fullscreen cockpit mount HUD',
+                                elevation: 2,
+                                onPressed: () => ref
+                                    .read(recorderProvider.notifier)
+                                    .setCockpitFullscreen(true),
+                                backgroundColor: scheme.surfaceContainerHigh,
+                                child: Icon(
+                                  Icons.open_in_full_rounded,
+                                  color: scheme.primary,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                          ],
                           SizedBox(
                             width: 48,
                             height: 48,
@@ -769,6 +943,113 @@ class _LiveRecorderScreenState extends ConsumerState<LiveRecorderScreen> {
                                     ],
                                   ),
                                 const SizedBox(height: 10),
+                                // Gene - Dec, 26, 2026: show Track Day lap/delta bar and live G-Ball / Lean dynamics strip
+                                if (state.isActive &&
+                                    (state.driveMode == DriveMode.trackDay ||
+                                        state.hasTimingGate)) ...[
+                                  LapTimerHudStrip(
+                                    lapNumber: state.currentLapNumber,
+                                    currentLapElapsedSec:
+                                        state.currentLapElapsedSec,
+                                    liveDeltaSec: state.liveLapDeltaSec,
+                                    bestLap: state.bestLap,
+                                    hasGate: state.hasTimingGate,
+                                    onDropGate: () => ref
+                                        .read(recorderProvider.notifier)
+                                        .dropManualTimingGate(),
+                                  ),
+                                  const SizedBox(height: 10),
+                                ],
+                                if (state.isActive) ...[
+                                  NeuSurface(
+                                    style: NeuStyle.inset,
+                                    borderRadius: 14,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 8,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        if (showLeanGauge)
+                                          LeanAngleGauge(
+                                            leanDeg: state.currentLeanDeg,
+                                            peakLeftDeg: state.peakLeftLeanDeg,
+                                            peakRightDeg: state.peakRightLeanDeg,
+                                            size: 76,
+                                          )
+                                        else
+                                          GForceBallGauge(
+                                            latG: state.currentLatG,
+                                            lonG: state.currentLonG,
+                                            peakG: state.peakCombinedG,
+                                            trail: state.gTrail,
+                                            size: 76,
+                                          ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                showLeanGauge
+                                                    ? 'LEAN ANGLE'
+                                                    : 'G-FORCE LIVE',
+                                                style: Theme.of(context)
+                                                    .textTheme
+                                                    .labelSmall
+                                                    ?.copyWith(
+                                                      color: scheme
+                                                          .onSurfaceVariant,
+                                                      fontSize: 10,
+                                                      letterSpacing: 0.6,
+                                                    ),
+                                              ),
+                                              const SizedBox(height: 4),
+                                              Wrap(
+                                                spacing: 6,
+                                                runSpacing: 4,
+                                                children: [
+                                                  ActionChip(
+                                                    label: Text(
+                                                      showLeanGauge
+                                                          ? 'G-Ball'
+                                                          : 'Lean',
+                                                    ),
+                                                    onPressed: () => setState(
+                                                      () =>
+                                                          _preferLeanOverride =
+                                                              !showLeanGauge,
+                                                    ),
+                                                  ),
+                                                  ActionChip(
+                                                    label: const Text('Zero'),
+                                                    onPressed: () {
+                                                      ref
+                                                          .read(recorderProvider
+                                                              .notifier)
+                                                          .calibrateMount();
+                                                      ScaffoldMessenger.of(
+                                                        context,
+                                                      ).showSnackBar(
+                                                        const SnackBar(
+                                                          content: Text(
+                                                            'Mount zeroed.',
+                                                          ),
+                                                        ),
+                                                      );
+                                                    },
+                                                  ),
+                                                ],
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                ],
                                 NeuSurface(
                                   style: NeuStyle.inset,
                                   borderRadius: 12,
@@ -825,8 +1106,7 @@ class _LiveRecorderScreenState extends ConsumerState<LiveRecorderScreen> {
                                             ),
                                             const SizedBox(height: 8),
                                             NeuButton(
-                                              onPressed: () =>
-                                                  _start(simulated: true),
+                                              onPressed: _pickDemoScenario,
                                               icon: Icons.auto_awesome_rounded,
                                               label: 'Demo',
                                               isPrimary: false,
@@ -847,8 +1127,7 @@ class _LiveRecorderScreenState extends ConsumerState<LiveRecorderScreen> {
                                             const SizedBox(width: 10),
                                             Expanded(
                                               child: NeuButton(
-                                                onPressed: () =>
-                                                    _start(simulated: true),
+                                                onPressed: _pickDemoScenario,
                                                 icon:
                                                     Icons.auto_awesome_rounded,
                                                 label: 'Demo',

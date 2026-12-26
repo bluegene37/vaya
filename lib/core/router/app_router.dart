@@ -8,6 +8,8 @@ import 'package:vaya/core/theme/vaya_theme.dart';
 // Gene - Dec, 6, 2026: import NeuSurface for sculpted bottom navigation dock
 import 'package:vaya/core/widgets/neu_surface.dart';
 import 'package:vaya/data/repositories/auth_repository.dart';
+// Gene - Dec, 26, 2026: register Ghost Comparison route (/drives/:id/compare)
+import 'package:vaya/features/drives/views/drive_compare_screen.dart';
 import 'package:vaya/features/drives/views/drive_detail_screen.dart';
 import 'package:vaya/features/drives/views/drives_screen.dart';
 import 'package:vaya/features/garage/views/garage_screen.dart';
@@ -105,6 +107,17 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/drives/:id/share',
         builder: (context, state) => BragCardStudioScreen(
           driveId: state.pathParameters['id']!,
+        ),
+      ),
+      // Gene - Dec, 26, 2026: route for Drive-vs-Drive and Lap-vs-Lap ghost comparison
+      GoRoute(
+        parentNavigatorKey: _rootNavigatorKey,
+        path: '/drives/:id/compare',
+        builder: (context, state) => DriveCompareScreen(
+          primaryDriveId: state.pathParameters['id']!,
+          initialGhostDriveId: state.uri.queryParameters['ghostId'],
+          initialLapA: int.tryParse(state.uri.queryParameters['lapA'] ?? ''),
+          initialLapB: int.tryParse(state.uri.queryParameters['lapB'] ?? ''),
         ),
       ),
       GoRoute(

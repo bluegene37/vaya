@@ -1,3 +1,5 @@
+// Gene - Dec, 26, 2026: add GPX 1.1 file picker and XML import support on DrivesScreen
+import 'package:file_picker/file_picker.dart';
 // Gene - Dec, 6, 2026: use material_ui instead of deprecated flutter/material
 // import 'package:flutter/material.dart';
 import 'package:material_ui/material_ui.dart';
@@ -53,6 +55,128 @@ class _DrivesScreenState extends ConsumerState<DrivesScreen> {
     }
   }
 
+  // Gene - Dec, 26, 2026: GPX 1.1 file picker and paste XML import sheet
+  Future<void> _openImportGpxSheet() async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const ListTile(
+              title: Text(
+                'Import GPX Track',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              subtitle: Text(
+                'Bring drives from GPS loggers, action cameras, or other apps',
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.folder_open_rounded),
+              title: const Text('Choose .gpx File'),
+              subtitle: const Text('Select a GPX 1.1 file from device storage'),
+              onTap: () => Navigator.pop(ctx, 'file'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.code_rounded),
+              title: const Text('Paste GPX XML'),
+              subtitle: const Text('Paste raw GPX track XML directly'),
+              onTap: () => Navigator.pop(ctx, 'paste'),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || choice == null) return;
+    if (choice == 'file') {
+      await _importFromFile();
+    } else {
+      await _importFromPaste();
+    }
+  }
+
+  Future<void> _importFromFile() async {
+    try {
+      final picked = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['gpx', 'xml'],
+      );
+      if (picked.isEmpty) return;
+      final file = picked.first;
+      final xml = await file.xFile.readAsString();
+      if (xml.trim().isEmpty) return;
+      final primaryId = ref.read(primaryVehicleProvider)?.vehicle.id;
+      final saved = await ref.read(driveRepositoryProvider).saveImportedDrive(
+            gpxXml: xml,
+            vehicleId: primaryId,
+            fallbackTitle: file.name.replaceAll(
+              RegExp(r'\.(gpx|xml)$', caseSensitive: false),
+              '',
+            ),
+          );
+      if (mounted) {
+        context.push('/drives/${saved.id}');
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(ErrorMapper.friendlyMessage(e))),
+        );
+      }
+    }
+  }
+
+  Future<void> _importFromPaste() async {
+    final ctrl = TextEditingController();
+    String? xml;
+    try {
+      xml = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Paste GPX XML'),
+          content: TextField(
+            controller: ctrl,
+            maxLines: 8,
+            decoration: const InputDecoration(
+              hintText: '<gpx version="1.1">...</gpx>',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, ctrl.text),
+              child: const Text('Import'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      ctrl.dispose();
+    }
+    if (!mounted || xml == null || xml.trim().isEmpty) return;
+    try {
+      final primaryId = ref.read(primaryVehicleProvider)?.vehicle.id;
+      final saved = await ref.read(driveRepositoryProvider).saveImportedDrive(
+            gpxXml: xml,
+            vehicleId: primaryId,
+          );
+      if (mounted) {
+        context.push('/drives/${saved.id}');
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(ErrorMapper.friendlyMessage(e))),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final drivesAsync = ref.watch(filteredDrivesFeedProvider);
@@ -97,6 +221,12 @@ class _DrivesScreenState extends ConsumerState<DrivesScreen> {
           ],
         ),
         actions: [
+          // Gene - Dec, 26, 2026: add 48dp Import GPX action button in Drives app bar
+          IconButton(
+            tooltip: 'Import GPX track',
+            onPressed: _openImportGpxSheet,
+            icon: const Icon(Icons.file_upload_outlined),
+          ),
           // Gene - Dec, 23, 2026: give sync pill a 48dp hit area and live button label
           Padding(
             padding: const EdgeInsets.only(right: 6),

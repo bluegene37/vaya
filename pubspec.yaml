@@ -62,6 +62,11 @@ dependencies:
   image_picker: ^1.2.4
   xml: ^7.2.0
 
+  # Gene - Dec, 26, 2026: add hardware IMU sensors, spoken co-pilot TTS, and GPX file picker
+  sensors_plus: ^7.1.1
+  flutter_tts: ^4.2.5
+  file_picker: ^13.6.3
+
   # Device storage, network status, wakelock, and formatting utilities
   uuid: ^4.6.0
   path_provider: ^2.1.6

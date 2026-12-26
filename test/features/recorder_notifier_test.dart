@@ -6,6 +6,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:vaya/core/providers/database_provider.dart';
 import 'package:vaya/core/providers/settings_providers.dart';
 import 'package:vaya/data/local/app_database.dart';
+// Gene - Dec, 26, 2026: import co-pilot and IMU services for cockpit recorder tests
+import 'package:vaya/data/services/cockpit_copilot_service.dart';
+import 'package:vaya/data/services/imu_telemetry_service.dart';
 import 'package:vaya/data/services/location_tracker_service.dart';
 import 'package:vaya/domain/models/drive.dart';
 import 'package:vaya/domain/models/driver_profile.dart';
@@ -336,6 +339,73 @@ void main() {
     await notifier.flushCheckpointNow();
     final persisted = await db.routePointsDao.getForDrive(activeId!);
     expect(persisted, isNotEmpty);
+
+    await notifier.discardActive();
+  });
+
+  // Gene - Dec, 26, 2026: verify Track Day circuit simulation records IMU, laps, delta, and co-pilot callouts
+  test('Track Day circuit simulation updates IMU G/lean, completes laps, and triggers co-pilot', () async {
+    SharedPreferences.setMockInitialValues({
+      'vaya_speed_alert_kmh': 120.0,
+      'vaya_voice_copilot': true,
+      'vaya_haptic_copilot': true,
+    });
+    final prefs = await SharedPreferences.getInstance();
+    final db = AppDatabase(NativeDatabase.memory());
+    final announcements = <String>[];
+    final fakeCoPilot = RecordingCockpitCoPilotService(
+      onAnnouncement: announcements.add,
+    );
+
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        appDatabaseProvider.overrideWithValue(db),
+        cockpitCoPilotProvider.overrideWithValue(fakeCoPilot),
+        imuTelemetryServiceProvider.overrideWithValue(
+          SimulatedImuTelemetryService(),
+        ),
+        locationTrackerFactoryProvider.overrideWithValue(
+          (_) => SimulatedDriveTrackerService(
+            tickInterval: const Duration(milliseconds: 2),
+          ),
+        ),
+      ],
+    );
+    addTearDown(() async {
+      container.dispose();
+      await db.close();
+    });
+
+    final notifier = container.read(recorderProvider.notifier);
+    notifier.setDriveMode(DriveMode.trackDay);
+    await notifier.startRecording(simulated: true, simulatedCircuit: true);
+
+    final twoLapsReady = Completer<void>();
+    final sub = container.listen<RecorderState>(
+      recorderProvider,
+      (_, next) {
+        if (next.completedLaps.length >= 2 && !twoLapsReady.isCompleted) {
+          twoLapsReady.complete();
+        }
+      },
+      fireImmediately: true,
+    );
+    await twoLapsReady.future.timeout(const Duration(seconds: 6));
+    sub.close();
+
+    final state = container.read(recorderProvider);
+    expect(state.completedLaps.length, greaterThanOrEqualTo(2));
+    expect(state.bestLap, isNotNull);
+    expect(state.peakCombinedG, greaterThan(0.2));
+    expect(state.peakLeanDeg, greaterThan(5.0));
+    expect(announcements.any((a) => a.startsWith('lap:')), isTrue);
+
+    // Muting co-pilot and calibrating mount update state cleanly.
+    notifier.toggleCoPilotMute();
+    expect(container.read(recorderProvider).isCoPilotMuted, isTrue);
+    notifier.calibrateMount();
+    expect(container.read(recorderProvider).mountCalibratedAtMs, isNotNull);
 
     await notifier.discardActive();
   });

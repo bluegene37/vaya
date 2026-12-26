@@ -6,9 +6,13 @@ import 'package:vaya/core/providers/settings_providers.dart';
 // Gene - Dec, 23, 2026: log checkpoint flush errors and track account switches
 import 'package:vaya/core/utils/app_logger.dart';
 import 'package:vaya/core/utils/geo_math.dart';
+// Gene - Dec, 26, 2026: wire Track Day lap timer, IMU sensor fusion, and cockpit co-pilot
+import 'package:vaya/core/utils/lap_timer_engine.dart';
 import 'package:vaya/data/repositories/auth_repository.dart';
 import 'package:vaya/data/repositories/drive_repository.dart';
 import 'package:vaya/data/repositories/sync_repository.dart';
+import 'package:vaya/data/services/cockpit_copilot_service.dart';
+import 'package:vaya/data/services/imu_telemetry_service.dart';
 import 'package:vaya/data/services/location_tracker_service.dart';
 import 'package:vaya/domain/models/drive.dart';
 import 'package:vaya/domain/models/enums.dart';
@@ -50,6 +54,26 @@ class RecorderState {
     this.errorKind,
     this.drivingEvents = const [],
     this.latestDrivingEvent,
+    // Gene - Dec, 26, 2026: live IMU G/lean telemetry, Track Day lap state, co-pilot mute, and mount HUD flag
+    this.isSimulatedCircuit = false,
+    this.currentLatG = 0,
+    this.currentLonG = 0,
+    this.currentLeanDeg = 0,
+    this.peakCombinedG = 0,
+    this.peakLeftLeanDeg = 0,
+    this.peakRightLeanDeg = 0,
+    this.gTrail = const [],
+    this.mountCalibratedAtMs,
+    this.hasTimingGate = false,
+    this.timingGate,
+    this.currentLapNumber = 1,
+    this.currentLapElapsedSec = 0,
+    this.liveLapDeltaSec,
+    this.completedLaps = const [],
+    this.bestLap,
+    this.theoreticalBestLapSec,
+    this.isCoPilotMuted = false,
+    this.cockpitFullscreen = false,
   });
 
   final RecorderStatus status;
@@ -58,6 +82,7 @@ class RecorderState {
   final String? selectedVehicleId;
   final DriveMode driveMode;
   final bool isSimulated;
+  final bool isSimulatedCircuit;
   final double currentSpeedMps;
   final double maxSpeedMps;
   final double avgSpeedMps;
@@ -80,8 +105,29 @@ class RecorderState {
   final LocationErrorKind? errorKind;
   final List<DrivingTelemetryEvent> drivingEvents;
   final DrivingTelemetryEvent? latestDrivingEvent;
+  final double currentLatG;
+  final double currentLonG;
+  final double currentLeanDeg;
+  final double peakCombinedG;
+  final double peakLeftLeanDeg;
+  final double peakRightLeanDeg;
+  final List<ImuTrailPoint> gTrail;
+  final int? mountCalibratedAtMs;
+  final bool hasTimingGate;
+  final TimingGate? timingGate;
+  final int currentLapNumber;
+  final double currentLapElapsedSec;
+  final double? liveLapDeltaSec;
+  final List<LapSummary> completedLaps;
+  final LapSummary? bestLap;
+  final double? theoreticalBestLapSec;
+  final bool isCoPilotMuted;
+  final bool cockpitFullscreen;
 
   bool get isActive => status != RecorderStatus.idle;
+  double get currentCombinedG =>
+      math.sqrt(currentLatG * currentLatG + currentLonG * currentLonG);
+  double get peakLeanDeg => math.max(peakLeftLeanDeg, peakRightLeanDeg);
 
   RecorderState copyWith({
     RecorderStatus? status,
@@ -93,6 +139,7 @@ class RecorderState {
     bool clearSelectedVehicleId = false,
     DriveMode? driveMode,
     bool? isSimulated,
+    bool? isSimulatedCircuit,
     double? currentSpeedMps,
     double? maxSpeedMps,
     double? avgSpeedMps,
@@ -119,6 +166,25 @@ class RecorderState {
     List<DrivingTelemetryEvent>? drivingEvents,
     DrivingTelemetryEvent? latestDrivingEvent,
     bool clearLatestEvent = false,
+    double? currentLatG,
+    double? currentLonG,
+    double? currentLeanDeg,
+    double? peakCombinedG,
+    double? peakLeftLeanDeg,
+    double? peakRightLeanDeg,
+    List<ImuTrailPoint>? gTrail,
+    int? mountCalibratedAtMs,
+    bool? hasTimingGate,
+    TimingGate? timingGate,
+    int? currentLapNumber,
+    double? currentLapElapsedSec,
+    double? liveLapDeltaSec,
+    bool clearLiveLapDelta = false,
+    List<LapSummary>? completedLaps,
+    LapSummary? bestLap,
+    double? theoreticalBestLapSec,
+    bool? isCoPilotMuted,
+    bool? cockpitFullscreen,
   }) {
     return RecorderState(
       status: status ?? this.status,
@@ -130,6 +196,7 @@ class RecorderState {
           : (selectedVehicleId ?? this.selectedVehicleId),
       driveMode: driveMode ?? this.driveMode,
       isSimulated: isSimulated ?? this.isSimulated,
+      isSimulatedCircuit: isSimulatedCircuit ?? this.isSimulatedCircuit,
       currentSpeedMps: currentSpeedMps ?? this.currentSpeedMps,
       maxSpeedMps: maxSpeedMps ?? this.maxSpeedMps,
       avgSpeedMps: avgSpeedMps ?? this.avgSpeedMps,
@@ -157,6 +224,27 @@ class RecorderState {
       latestDrivingEvent: clearLatestEvent
           ? null
           : (latestDrivingEvent ?? this.latestDrivingEvent),
+      currentLatG: currentLatG ?? this.currentLatG,
+      currentLonG: currentLonG ?? this.currentLonG,
+      currentLeanDeg: currentLeanDeg ?? this.currentLeanDeg,
+      peakCombinedG: peakCombinedG ?? this.peakCombinedG,
+      peakLeftLeanDeg: peakLeftLeanDeg ?? this.peakLeftLeanDeg,
+      peakRightLeanDeg: peakRightLeanDeg ?? this.peakRightLeanDeg,
+      gTrail: gTrail ?? this.gTrail,
+      mountCalibratedAtMs: mountCalibratedAtMs ?? this.mountCalibratedAtMs,
+      hasTimingGate: hasTimingGate ?? this.hasTimingGate,
+      timingGate: timingGate ?? this.timingGate,
+      currentLapNumber: currentLapNumber ?? this.currentLapNumber,
+      currentLapElapsedSec: currentLapElapsedSec ?? this.currentLapElapsedSec,
+      liveLapDeltaSec: clearLiveLapDelta
+          ? null
+          : (liveLapDeltaSec ?? this.liveLapDeltaSec),
+      completedLaps: completedLaps ?? this.completedLaps,
+      bestLap: bestLap ?? this.bestLap,
+      theoreticalBestLapSec:
+          theoreticalBestLapSec ?? this.theoreticalBestLapSec,
+      isCoPilotMuted: isCoPilotMuted ?? this.isCoPilotMuted,
+      cockpitFullscreen: cockpitFullscreen ?? this.cockpitFullscreen,
     );
   }
 }
@@ -186,7 +274,11 @@ class RecorderNotifier extends Notifier<RecorderState> {
 
   StreamSubscription<RoutePointData>? _locationSub;
   StreamSubscription<DrivingTelemetryEvent>? _drivingSub;
+  StreamSubscription<ImuReading>? _imuSub;
   LocationTrackerService? _activeTracker;
+  LapTimerEngine _lapEngine = LapTimerEngine();
+  double _lastAnnouncedPeakMps = 0;
+  bool _wasAutoPaused = false;
   Timer? _tickTimer;
   double? _elevationAnchor;
   int _seqCounter = 0;
@@ -279,7 +371,58 @@ class RecorderNotifier extends Notifier<RecorderState> {
     state = state.copyWith(driveMode: mode);
   }
 
-  Future<void> startRecording({bool simulated = false}) async {
+  // Gene - Dec, 26, 2026: cockpit controls for mount zeroing, manual timing gate, mute, and mount HUD
+  void calibrateMount() {
+    ref.read(imuTelemetryServiceProvider).calibrateMount();
+    state = state.copyWith(
+      currentLatG: 0,
+      currentLonG: 0,
+      currentLeanDeg: 0,
+      gTrail: const [],
+      mountCalibratedAtMs: DateTime.now().millisecondsSinceEpoch,
+    );
+  }
+
+  void dropManualTimingGate() {
+    final lastPt = _allPoints.isNotEmpty ? _allPoints.last : null;
+    final lat = lastPt?.lat ?? state.initialLat;
+    final lng = lastPt?.lng ?? state.initialLng;
+    if (lat == null || lng == null) return;
+
+    final gate = TimingGate(
+      lat: lat,
+      lng: lng,
+      bearingDeg: state.currentHeadingDeg,
+    );
+    _lapEngine.setManualGate(
+      gate,
+      startedAtMs: lastPt?.recordedAtMs ?? DateTime.now().millisecondsSinceEpoch,
+    );
+    state = state.copyWith(
+      hasTimingGate: true,
+      timingGate: gate,
+      currentLapNumber: _lapEngine.currentLapNumber,
+      currentLapElapsedSec: 0,
+      clearLiveLapDelta: true,
+    );
+  }
+
+  void toggleCoPilotMute() {
+    final nextMuted = !state.isCoPilotMuted;
+    if (nextMuted) {
+      unawaited(ref.read(cockpitCoPilotProvider).stop());
+    }
+    state = state.copyWith(isCoPilotMuted: nextMuted);
+  }
+
+  void setCockpitFullscreen(bool enabled) {
+    state = state.copyWith(cockpitFullscreen: enabled);
+  }
+
+  Future<void> startRecording({
+    bool simulated = false,
+    bool simulatedCircuit = false,
+  }) async {
     if (state.isActive || _starting) return;
     _starting = true;
     try {
@@ -289,11 +432,18 @@ class RecorderNotifier extends Notifier<RecorderState> {
       _allSamples.clear();
       _elevationAnchor = null;
       _seqCounter = 0;
+      _lastAnnouncedPeakMps = 0;
+      _wasAutoPaused = false;
+
+      final effectiveMode = simulatedCircuit ? DriveMode.trackDay : state.driveMode;
+      _lapEngine = LapTimerEngine(
+        autoDetectLoop: effectiveMode == DriveMode.trackDay || simulatedCircuit,
+      );
 
       final repo = ref.read(driveRepositoryProvider);
       final activeRecord = await repo.createActiveRecording(
         vehicleId: state.selectedVehicleId,
-        mode: state.driveMode,
+        mode: effectiveMode,
       );
 
       // Gene - Dec, 20, 2026: respect keepScreenAwake preference
@@ -307,13 +457,15 @@ class RecorderNotifier extends Notifier<RecorderState> {
         activeDriveId: activeRecord.id,
         startedAt: activeRecord.startedAt,
         selectedVehicleId: state.selectedVehicleId,
-        driveMode: state.driveMode,
+        driveMode: effectiveMode,
         isSimulated: simulated,
+        isSimulatedCircuit: simulatedCircuit,
         initialLat: state.initialLat,
         initialLng: state.initialLng,
+        isCoPilotMuted: state.isCoPilotMuted,
       );
 
-      _startStreams(simulated: simulated);
+      _startStreams(simulated: simulated, simulatedCircuit: simulatedCircuit);
     } finally {
       _starting = false;
     }
@@ -322,16 +474,29 @@ class RecorderNotifier extends Notifier<RecorderState> {
   /// Flushes buffered GPS points immediately (used when app moves to background).
   Future<void> flushCheckpointNow() => _flushCheckpoint();
 
-  void _startStreams({required bool simulated}) {
+  void _startStreams({
+    required bool simulated,
+    bool simulatedCircuit = false,
+  }) {
     _cleanupStreams();
     final settings = ref.read(appSettingsProvider);
     final tracker = ref.read(locationTrackerFactoryProvider)(simulated);
     _activeTracker = tracker;
 
+    final imu = ref.read(imuTelemetryServiceProvider);
+    if (!simulated) {
+      imu.start();
+    } else {
+      // Clear IMU trail buffer for synthetic pushes from simulator fixes.
+      imu.stop();
+    }
+    _imuSub = imu.readings.listen(_onImuReading);
+
     final options = TrackerOptions(
       useKalmanFilter: settings.kalmanSmoothing,
       enableDrivingEvents: settings.drivingEventsEnabled,
       speedLimitKmh: settings.speedAlertKmh,
+      simulatedCircuit: simulatedCircuit,
     );
 
     _drivingSub = tracker.drivingEvents.listen((event) {
@@ -378,18 +543,35 @@ class RecorderNotifier extends Notifier<RecorderState> {
     _tickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (state.status != RecorderStatus.recording) return;
       final nextElapsed = state.elapsedSec + 1;
-      final autoPause = ref.read(appSettingsProvider).autoPause;
+      final currentSettings = ref.read(appSettingsProvider);
+      final autoPause = currentSettings.autoPause;
       final isMoving = !autoPause || state.currentSpeedMps >= 0.85;
       final nextMoving = isMoving ? state.movingSec + 1 : state.movingSec;
       final nextAvg = nextMoving > 0 ? state.distanceM / nextMoving : 0.0;
       final showAutoPaused =
           autoPause && state.livePoints.isNotEmpty && !isMoving;
 
+      if (showAutoPaused != _wasAutoPaused && state.livePoints.isNotEmpty) {
+        _wasAutoPaused = showAutoPaused;
+        if (!state.isCoPilotMuted) {
+          unawaited(
+            ref.read(cockpitCoPilotProvider).announceAutoPause(
+                  paused: showAutoPaused,
+                  voiceEnabled: currentSettings.voiceCoPilotEnabled,
+                  hapticEnabled: currentSettings.hapticCoPilotEnabled,
+                ),
+          );
+        }
+      }
+
       state = state.copyWith(
         elapsedSec: nextElapsed,
         movingSec: nextMoving,
         avgSpeedMps: nextAvg,
         isAutoPaused: showAutoPaused,
+        currentLapElapsedSec: state.hasTimingGate
+            ? state.currentLapElapsedSec + 1.0
+            : state.currentLapElapsedSec,
       );
 
       if (nextElapsed % 5 == 0) {
@@ -398,10 +580,47 @@ class RecorderNotifier extends Notifier<RecorderState> {
     });
   }
 
+  void _onImuReading(ImuReading reading) {
+    if (state.status != RecorderStatus.recording) return;
+    final nextPeakG = math.max(state.peakCombinedG, reading.combinedG);
+    final nextLeftLean = reading.leanDeg < 0
+        ? math.max(state.peakLeftLeanDeg, reading.leanDeg.abs())
+        : state.peakLeftLeanDeg;
+    final nextRightLean = reading.leanDeg > 0
+        ? math.max(state.peakRightLeanDeg, reading.leanDeg)
+        : state.peakRightLeanDeg;
+
+    state = state.copyWith(
+      currentLatG: reading.latG,
+      currentLonG: reading.lonG,
+      currentLeanDeg: reading.leanDeg,
+      peakCombinedG: nextPeakG,
+      peakLeftLeanDeg: nextLeftLean,
+      peakRightLeanDeg: nextRightLean,
+      gTrail: reading.trail,
+    );
+  }
+
   void _onLocationFix(RoutePointData raw) {
     if (state.status != RecorderStatus.recording) return;
 
-    final point = RoutePointData(
+    final imu = ref.read(imuTelemetryServiceProvider);
+    // Feed synthetic IMU values during Demo / Track Circuit runs.
+    if (state.isSimulated && (raw.latG != null || raw.lonG != null || raw.leanDeg != null)) {
+      imu.pushSynthetic(
+        latG: raw.latG ?? 0.0,
+        lonG: raw.lonG ?? 0.0,
+        leanDeg: raw.leanDeg ?? 0.0,
+        timestampMs: raw.recordedAtMs,
+      );
+    }
+    final imuSnap = imu.latest;
+    final effectiveLatG = raw.latG ?? (state.isSimulated ? null : imuSnap.latG);
+    final effectiveLonG = raw.lonG ?? (state.isSimulated ? null : imuSnap.lonG);
+    final effectiveLean =
+        raw.leanDeg ?? (state.isSimulated ? null : imuSnap.leanDeg);
+
+    final prePoint = RoutePointData(
       seq: _seqCounter++,
       lat: raw.lat,
       lng: raw.lng,
@@ -410,13 +629,23 @@ class RecorderNotifier extends Notifier<RecorderState> {
       headingDeg: raw.headingDeg,
       accuracyM: raw.accuracyM,
       recordedAtMs: raw.recordedAtMs,
+      latG: effectiveLatG,
+      lonG: effectiveLonG,
+      leanDeg: effectiveLean,
+      lapIndex: raw.lapIndex,
     );
 
-    final result = _filter.ingest(point);
+    final result = _filter.ingest(prePoint);
     if (!result.accepted) {
-      state = state.copyWith(gpsAccuracyM: point.accuracyM);
+      state = state.copyWith(gpsAccuracyM: prePoint.accuracyM);
       return;
     }
+
+    final lapUpdate = _lapEngine.ingest(prePoint);
+    final stampedLap = lapUpdate.hasGate
+        ? lapUpdate.currentLapNumber
+        : prePoint.lapIndex;
+    final point = prePoint.copyWith(lapIndex: stampedLap);
 
     final nextDistance = state.distanceM + result.distanceDeltaM;
     var nextElevGain = state.elevationGainM;
@@ -438,9 +667,6 @@ class RecorderNotifier extends Notifier<RecorderState> {
     final nextAvg =
         state.movingSec > 0 ? nextDistance / state.movingSec : state.avgSpeedMps;
 
-    // Gene - Dec, 25, 2026: append into internal buffers and thin UI polyline beyond 600 fixes
-    /*
-    final nextPoints = [...state.livePoints, point];
     final nextSample = TelemetrySample(
       lat: point.lat,
       lng: point.lng,
@@ -448,16 +674,10 @@ class RecorderNotifier extends Notifier<RecorderState> {
       altitudeM: point.altitudeM,
       distanceFromStartM: nextDistance,
       elapsedSec: state.elapsedSec,
-    );
-    final nextSamples = [...state.liveSamples, nextSample];
-    */
-    final nextSample = TelemetrySample(
-      lat: point.lat,
-      lng: point.lng,
-      speedMps: result.smoothedSpeedMps,
-      altitudeM: point.altitudeM,
-      distanceFromStartM: nextDistance,
-      elapsedSec: state.elapsedSec,
+      latG: point.latG,
+      lonG: point.lonG,
+      leanDeg: point.leanDeg,
+      lapIndex: point.lapIndex,
     );
     _allPoints.add(point);
     _allSamples.add(nextSample);
@@ -465,11 +685,73 @@ class RecorderNotifier extends Notifier<RecorderState> {
     final nextSamples = _sampleForLiveDisplay(_allSamples);
     _pendingFlush.add(point);
 
-    final speedLimitKmh = ref.read(appSettingsProvider).speedAlertKmh;
+    final settings = ref.read(appSettingsProvider);
+    final coPilot = ref.read(cockpitCoPilotProvider);
+    final speedLimitKmh = settings.speedAlertKmh;
     final speedAlertActive = speedLimitKmh != null &&
         (result.smoothedSpeedMps * 3.6) > speedLimitKmh;
     final nextHeading =
         point.headingDeg >= 0 ? point.headingDeg : state.currentHeadingDeg;
+
+    if (!state.isCoPilotMuted) {
+      if (speedAlertActive) {
+        unawaited(
+          coPilot.announceSpeedAlert(
+            speedMps: result.smoothedSpeedMps,
+            unit: settings.unitSystem,
+            voiceEnabled: settings.voiceCoPilotEnabled,
+            hapticEnabled: settings.hapticCoPilotEnabled,
+          ),
+        );
+      }
+
+      if (state.elapsedSec >= 10 &&
+          result.sustainedPeakMps > _lastAnnouncedPeakMps + (5.0 / 3.6) &&
+          result.sustainedPeakMps >= (40.0 / 3.6)) {
+        _lastAnnouncedPeakMps = result.sustainedPeakMps;
+        unawaited(
+          coPilot.announceNewTopSpeed(
+            speedMps: result.sustainedPeakMps,
+            unit: settings.unitSystem,
+            voiceEnabled: settings.voiceCoPilotEnabled,
+            hapticEnabled: settings.hapticCoPilotEnabled,
+          ),
+        );
+      }
+
+      final completedLap = lapUpdate.completedLap;
+      if (completedLap != null) {
+        final prevBest = state.bestLap;
+        final isNewBest = prevBest == null ||
+            completedLap.durationSec < prevBest.durationSec;
+        final lapDelta =
+            prevBest != null ? completedLap.durationSec - prevBest.durationSec : null;
+        unawaited(
+          coPilot.announceLapCompleted(
+            lapNumber: completedLap.lapNumber,
+            lapDurationSec: completedLap.durationSec,
+            deltaSec: lapDelta,
+            isBestLap: isNewBest,
+            voiceEnabled: settings.voiceCoPilotEnabled,
+            hapticEnabled: settings.hapticCoPilotEnabled,
+          ),
+        );
+      }
+    }
+
+    final combinedG = (effectiveLatG != null || effectiveLonG != null)
+        ? math.sqrt(
+            (effectiveLatG ?? 0.0) * (effectiveLatG ?? 0.0) +
+                (effectiveLonG ?? 0.0) * (effectiveLonG ?? 0.0),
+          )
+        : state.currentCombinedG;
+    final nextPeakG = math.max(state.peakCombinedG, combinedG);
+    final nextLeftLean = (effectiveLean != null && effectiveLean < 0)
+        ? math.max(state.peakLeftLeanDeg, effectiveLean.abs())
+        : state.peakLeftLeanDeg;
+    final nextRightLean = (effectiveLean != null && effectiveLean > 0)
+        ? math.max(state.peakRightLeanDeg, effectiveLean)
+        : state.peakRightLeanDeg;
 
     state = state.copyWith(
       currentSpeedMps: result.smoothedSpeedMps,
@@ -487,6 +769,21 @@ class RecorderNotifier extends Notifier<RecorderState> {
       isSpeedAlertActive: speedAlertActive,
       livePoints: nextPoints,
       liveSamples: nextSamples,
+      currentLatG: effectiveLatG ?? state.currentLatG,
+      currentLonG: effectiveLonG ?? state.currentLonG,
+      currentLeanDeg: effectiveLean ?? state.currentLeanDeg,
+      peakCombinedG: nextPeakG,
+      peakLeftLeanDeg: nextLeftLean,
+      peakRightLeanDeg: nextRightLean,
+      hasTimingGate: lapUpdate.hasGate,
+      timingGate: lapUpdate.gate,
+      currentLapNumber: lapUpdate.currentLapNumber,
+      currentLapElapsedSec: lapUpdate.currentLapElapsedSec,
+      liveLapDeltaSec: lapUpdate.liveDeltaSec,
+      clearLiveLapDelta: lapUpdate.liveDeltaSec == null,
+      completedLaps: _lapEngine.completedLaps,
+      bestLap: _lapEngine.bestLap,
+      theoreticalBestLapSec: _lapEngine.theoreticalBestLapSec,
       clearError: true,
     );
 
@@ -577,7 +874,10 @@ class RecorderNotifier extends Notifier<RecorderState> {
       isAutoPaused: false,
     );
     if (_locationSub == null) {
-      _startStreams(simulated: state.isSimulated);
+      _startStreams(
+        simulated: state.isSimulated,
+        simulatedCircuit: state.isSimulatedCircuit,
+      );
     } else {
       unawaited(_activeTracker?.setPaused(false));
     }
@@ -788,6 +1088,11 @@ class RecorderNotifier extends Notifier<RecorderState> {
     _locationSub = null;
     _drivingSub?.cancel();
     _drivingSub = null;
+    _imuSub?.cancel();
+    _imuSub = null;
+    try {
+      ref.read(imuTelemetryServiceProvider).stop();
+    } catch (_) {}
     final tracker = _activeTracker;
     _activeTracker = null;
     if (tracker != null) {
